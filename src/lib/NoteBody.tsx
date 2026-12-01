@@ -137,6 +137,9 @@ export function Pieces({ text, onOpen }: { text: string; onOpen?: (link: NoteLin
       <span
         key={i}
         className={`lk-link is-${s.kind}`}
+        // 右クリックのメニューで、どのリンクかを引く
+        data-kind={s.kind}
+        data-target={s.target}
         title={onOpen ? (s.kind === "url" ? "ブラウザで開く" : "エクスプローラーで開く") : undefined}
         onClick={
           onOpen
@@ -216,14 +219,17 @@ export function LinkedTextarea({
   areaRef,
   onOpenFailed,
   marks,
+  onMenu,
   ...rest
-}: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "onClick" | "onMouseMove"> & {
+}: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "onClick" | "onMouseMove" | "onContextMenu"> & {
   value: string;
   areaRef?: Ref<HTMLTextAreaElement>;
   /** Ctrl+クリックで開けなかったとき。省略すると下に赤字で出す */
   onOpenFailed?: (reason: string | null) => void;
   /** 装飾も描く (装飾できるメモの書く形) */
   marks?: boolean;
+  /** 右クリック。リンクの上なら link が入る。省略するとブラウザのメニュー */
+  onMenu?: (e: MouseEvent<HTMLTextAreaElement>, link: NoteLink | null) => void;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const backRef = useRef<HTMLDivElement>(null);
@@ -349,6 +355,12 @@ export function LinkedTextarea({
         onMouseMove={(e: MouseEvent<HTMLTextAreaElement>) => {
           mouse.current = { x: e.clientX, y: e.clientY, inside: true };
           updateCursor(e.ctrlKey);
+        }}
+        onContextMenu={(e: MouseEvent<HTMLTextAreaElement>) => {
+          if (!onMenu) return;
+          e.preventDefault();
+          e.stopPropagation();
+          onMenu(e, linkAtPoint(e.clientX, e.clientY));
         }}
         onMouseLeave={(e: MouseEvent<HTMLTextAreaElement>) => {
           mouse.current.inside = false;

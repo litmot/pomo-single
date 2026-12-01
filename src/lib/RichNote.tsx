@@ -11,8 +11,19 @@ import {
 import { LinkedTextarea, openLink, Pieces, type NoteLink } from "./NoteBody";
 import { useComposition } from "./ime";
 import {
+  editItems,
+  FakeCaret,
+  linkItems,
+  linkOfElement,
+  MODIFIER_KEYS,
+  spotAt,
+  spotAtEnd,
+  useTextMenu,
+  viewItems,
+  type CaretSpot,
+} from "./noteCaret";
+import {
   continueListEdit,
-  lineEndOffset,
   listEdit,
   parseInline,
   parseLines,
@@ -160,11 +171,17 @@ export function MarkedLines({
 }
 
 /**
- * 装飾できるメモ。読むときは装飾を付けて見せ、本文を押すと記号のまま
+ * 装飾できるメモ。読むときは装飾を付けて見せ、書き始めると記号のまま
  * 書ける入力欄に替わる (欄を離れると読む形に戻る)。
  *
+ * - 本文を押すと、読む形のまま押した所にカーソルが立つ。そのまま文字を
+ *   打つ (Enter、矢印、貼り付けなども) と、その位置から書く形になる。
+ *   読む形でも入力は裏の見えない欄が受けているので、日本語の変換も
+ *   1 文字目から途切れない
  * - チェックボックスは読む形のまま押せる。押した時点で保存する
  * - URL やパスは読む形では押せば開く (書くときは今までどおり Ctrl+クリック)
+ * - 右クリックで、コピー・貼り付けなどのメニュー。リンクの上ならリンクを
+ *   開く・コピーする項目も出る (読む形でも書く形でも)
  * - 上の小さなボタンと Ctrl+B / Ctrl+I / Ctrl+- で記号を付け外しする。
  *   複数行を選んだときは行ごとに付ける。書いている途中も装飾が見える (記号は薄く)。
  *   付け外しはブラウザの入力として行うので、欄の中の Ctrl+Z で戻せる
@@ -195,6 +212,7 @@ export function RichNote({
   placeholder?: string;
   /** 書く形で始める (空のメモを開いたとき) */
   startEditing?: boolean;
+  /** 開いたら本文の終わりにカーソルを置く (すぐ書き足せる) */
   autoFocus?: boolean;
   /**
    * 書く形の欄を中身の高さまで伸ばす (上限は CSS の max-height)。読む形と
@@ -204,6 +222,12 @@ export function RichNote({
   grow?: boolean;
 }) {
   const [editing, setEditing] = useState(Boolean(startEditing));
+  /**
+   * 読む形のまま置いたカーソル。この間も書く欄は見えないまま置いてあり、
+   * focus もそこにある。打ち始めたら、同じ欄を見える形にする (作り直すと
+   * 変換中の文字が消える)
+   */
+  const [armed, setArmed] = useState<CaretSpot | null>(null);
   const areaRef = useRef<HTMLTextAreaElement | null>(null);
   const viewRef = useRef<HTMLDivElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
@@ -211,6 +235,7 @@ export function RichNote({
   const pending = useRef<((ta: HTMLTextAreaElement) => void) | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const ime = useComposition();
+  const menu = useTextMenu();
 
   useEffect(() => {
     if (!editing) return;
@@ -219,8 +244,20 @@ export function RichNote({
     ta.focus();
     const run = pending.current;
     pending.current = null;
-    run?.(ta);
+    if (!run) return;
+    // React が描き終えてから当てる。effect の中で入力として当てると、React が
+    // 欄の値を書き直し、Ctrl+Z で戻せなくなる
+    const id = requestAnimationFrame(() => run(ta));
+    return () => cancelAnimationFrame(id);
   }, [editing]);
+
+  // 置いたカーソルの位置に、見えない欄の選択を合わせる
+  useLayoutEffect(() => {
+    const ta = areaRef.current;
+    if (editing || !armed || !ta) return;
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(armed.at, armed.at);
+  }, [armed, editing]);
 
   useLayoutEffect(() => {
     const ta = areaRef.current;
@@ -230,28 +267,42 @@ export function RichNote({
   }, [grow, editing, value]);
 
   useEffect(() => {
-    if (autoFocus && !startEditing) viewRef.current?.focus();
+    if (autoFocus && !startEditing) armAtEnd();
     // 開いたときに 1 回だけ
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /** 書く形にして、then を行う。もう書く形なら、その場で行う */
+  /** 置いたカーソルのまま、書く形にする */
+  const wake = () => {
+    setArmed(null);
+    setEditing(true);
+  };
+
+  /** 書く形にして、then を行う。もう書く形 (かカーソルを置いてある) なら、その場で行う */
   const edit = (then?: (ta: HTMLTextAreaElement) => void) => {
-    if (editing && areaRef.current) {
-      areaRef.current.focus();
-      then?.(areaRef.current);
+    const ta = areaRef.current;
+    if ((editing || armed) && ta) {
+      if (!editing) wake();
+      ta.focus();
+      then?.(ta);
       return;
     }
     pending.current = then ?? ((ta) => ta.setSelectionRange(ta.value.length, ta.value.length));
     setEditing(true);
   };
 
+  /** 読む形のまま、カーソルを置く。置けない (空のメモ) ときは書く形にする */
+  const arm = (spot: CaretSpot | null) => (spot ? setArmed(spot) : edit());
+  const armAtEnd = () => {
+    const v = viewRef.current;
+    arm(v && value.trim() ? spotAtEnd(v, value) : null);
+  };
+
   const apply = (ta: HTMLTextAreaElement, e: Edit) => applyEdit(ta, e, onChange);
   const run = (make: MakeEdit) => (ta: HTMLTextAreaElement) =>
     apply(ta, make(ta.value, ta.selectionStart, ta.selectionEnd));
 
-  const lines = useMemo(() => parseLines(value), [value]);
-  const open = (l: NoteLink) => void openLink(l).then(setFailed);
+  const open = (l: NoteLink) => void openLink(l).then((r) => setFailed(r && `開けませんでした — ${r}`));
 
   const toggle = (index: number) => {
     const next = toggleCheck(value, index);
@@ -259,22 +310,58 @@ export function RichNote({
     onCommit(next);
   };
 
+  /** カーソルを置いただけのときに押したキー。打つキーなら書く形にして、そのまま通す */
+  const armedKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    const ta = e.currentTarget;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      setArmed(null);
+      if (onEscape) onEscape(value);
+      else viewRef.current?.focus();
+      return;
+    }
+    if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      // 読む形の Enter は「書き始める」。改行は入れない
+      e.preventDefault();
+      e.stopPropagation();
+      wake();
+      return;
+    }
+    if (e.key === "Tab" || MODIFIER_KEYS.has(e.key)) return;
+    if (e.ctrlKey || e.metaKey) {
+      const make = formatKey(e);
+      if (make) {
+        e.preventDefault();
+        wake();
+        run(make)(ta);
+        return;
+      }
+      // 何も選んでいないので、コピーするものは無い
+      if (e.key.toLowerCase() === "c") return;
+    }
+    wake();
+  };
+
   const view = (
     <div
       ref={viewRef}
       className={`rn-view ${className ?? ""}`}
       tabIndex={0}
+      onFocus={(e) => {
+        // Tab で来たときは、本文の終わりにカーソルを置く (すぐ打てる)
+        if (e.target === e.currentTarget && e.currentTarget.matches(":focus-visible")) armAtEnd();
+      }}
       onClick={(e) => {
         const el = e.target as HTMLElement;
         if (el.closest(".rn-box, .lk-link")) return;
-        // 文字を選んでコピーしようとしているときは、書く形に替えない
+        // 文字を選んでコピーしようとしているときは、カーソルを置かない
         if (window.getSelection()?.toString()) return;
-        const row = el.closest<HTMLElement>("[data-line]");
-        const index = row ? Number(row.dataset.line) : lines.length - 1;
-        edit((ta) => {
-          const p = lineEndOffset(ta.value, index);
-          ta.setSelectionRange(p, p);
-        });
+        if (!value.trim()) {
+          edit();
+          return;
+        }
+        arm(spotAt(e.currentTarget, value, e.clientX, e.clientY));
       }}
       onKeyDown={(e) => {
         if (e.key === "Enter" && !e.ctrlKey && !e.altKey) {
@@ -287,12 +374,35 @@ export function RichNote({
           onEscape(value);
         }
       }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const v = e.currentTarget;
+        const link = linkOfElement(e.target);
+        menu.show(
+          e.clientX,
+          e.clientY,
+          [
+            ...(link ? linkItems(link, open, setFailed) : []),
+            ...viewItems({
+              view: v,
+              value,
+              x: e.clientX,
+              y: e.clientY,
+              onEdit: (ed) => edit((ta) => apply(ta, ed)),
+              report: setFailed,
+            }),
+          ],
+          (restore) => restore && v.focus({ preventScroll: true }),
+        );
+      }}
     >
       {!value.trim() ? (
         <span className="rn-placeholder">{placeholder}</span>
       ) : (
         <MarkedLines value={value} onOpen={open} onToggle={toggle} />
       )}
+      {armed && !editing && <FakeCaret spot={armed} />}
     </div>
   );
 
@@ -302,60 +412,97 @@ export function RichNote({
         barRef={toolsRef}
         onRun={(make) =>
           edit((ta) => {
-            // 読む形から押したときは、末尾に付ける
-            if (!editing) ta.setSelectionRange(ta.value.length, ta.value.length);
+            // 読む形から押したときは、末尾に付ける (カーソルを置いてあればそこに)
+            if (!editing && !armed) ta.setSelectionRange(ta.value.length, ta.value.length);
             run(make)(ta);
           })
         }
       />
-      {editing ? (
-        <LinkedTextarea
-          areaRef={(el) => {
-            areaRef.current = el;
-          }}
-          className={className}
-          value={value}
-          marks
-          spellCheck={false}
-          placeholder={placeholder}
-          onChange={(e) => onChange(e.target.value)}
-          {...ime.handlers}
-          onBlur={(e) => {
-            if (toolsRef.current?.contains(e.relatedTarget as Node | null)) return;
-            onCommit(e.currentTarget.value);
-            setEditing(false);
-          }}
-          onKeyDown={(e) => {
-            if (ime.composing.current || e.nativeEvent.isComposing) return;
-            const ta = e.currentTarget;
-            const make = formatKey(e);
-            if (make) {
-              e.preventDefault();
-              run(make)(ta);
-              return;
-            }
-            if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey && ta.selectionStart === ta.selectionEnd) {
-              const next = continueListEdit(ta.value, ta.selectionStart);
-              if (next) {
-                e.preventDefault();
-                apply(ta, next);
+      {(editing || armed) && (
+        <div className={`rn-edit${editing ? "" : " is-ghost"}`}>
+          <LinkedTextarea
+            areaRef={(el) => {
+              areaRef.current = el;
+            }}
+            className={className}
+            value={value}
+            marks
+            spellCheck={false}
+            placeholder={placeholder}
+            tabIndex={editing ? undefined : -1}
+            onChange={(e) => {
+              onChange(e.target.value);
+              if (!editing) wake();
+            }}
+            {...ime.handlers}
+            onCompositionStart={() => {
+              ime.handlers.onCompositionStart();
+              if (!editing) wake();
+            }}
+            onBlur={(e) => {
+              // メニューに focus が移っただけ。閉じたら戻ってくる
+              if (menu.open.current) return;
+              if (!editing) {
+                setArmed(null);
+                return;
               }
-              return;
-            }
-            if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
-              const v = ta.value;
-              onCommit(v);
+              if (toolsRef.current?.contains(e.relatedTarget as Node | null)) return;
+              onCommit(e.currentTarget.value);
               setEditing(false);
-              onEscape?.(v);
-            }
-          }}
-        />
-      ) : (
-        view
+            }}
+            onMenu={(e, link) => {
+              const ta = e.currentTarget;
+              menu.show(
+                e.clientX,
+                e.clientY,
+                [
+                  ...(link ? linkItems(link, open, setFailed) : []),
+                  ...editItems(ta, (ed) => apply(ta, ed), setFailed),
+                ],
+                // 外を押して閉じたときも一度戻す。続けてその押した所へ focus が
+                // 移り、ふだんどおり書き終えたことになる
+                () => ta.focus(),
+              );
+            }}
+            onKeyDown={(e) => {
+              if (ime.composing.current || e.nativeEvent.isComposing) {
+                if (!editing) wake();
+                return;
+              }
+              if (!editing) {
+                armedKey(e);
+                return;
+              }
+              const ta = e.currentTarget;
+              const make = formatKey(e);
+              if (make) {
+                e.preventDefault();
+                run(make)(ta);
+                return;
+              }
+              if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey && ta.selectionStart === ta.selectionEnd) {
+                const next = continueListEdit(ta.value, ta.selectionStart);
+                if (next) {
+                  e.preventDefault();
+                  apply(ta, next);
+                }
+                return;
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                const v = ta.value;
+                onCommit(v);
+                setEditing(false);
+                onEscape?.(v);
+              }
+            }}
+          />
+        </div>
       )}
-      {failed && <div className="note-link-error">開けませんでした — {failed}</div>}
+      {!editing && view}
+      {failed && <div className="note-link-error">{failed}</div>}
+      {menu.node}
     </div>
   );
 }

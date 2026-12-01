@@ -10,8 +10,21 @@ import React, {
 } from "react";
 import { listen } from "@tauri-apps/api/event";
 import * as ipc from "../lib/ipc";
-import { LinkedTextarea, noteSummary, openLink } from "../lib/NoteBody";
+import { LinkedTextarea, noteSummary, openLink, type NoteLink } from "../lib/NoteBody";
 import { FormatBar, MarkedLines, RichNote, applyEdit, formatKey } from "../lib/RichNote";
+import { ContextMenu, type MenuEntry } from "../lib/ContextMenu";
+import {
+  editItems,
+  FakeCaret,
+  linkItems,
+  linkOfElement,
+  MODIFIER_KEYS,
+  spotAt,
+  useTextMenu,
+  viewItems,
+  type CaretSpot,
+} from "../lib/noteCaret";
+import type { Edit } from "../lib/noteMarks";
 import { continueListEdit, toggleCheck } from "../lib/noteMarks";
 import { AwayPicker, clockOf } from "../lib/AwayPicker";
 import { TimeInput } from "../lib/TimeInput";
@@ -129,6 +142,9 @@ function useDismissOnOutside(open: boolean, onDismiss: () => void) {
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
+      // 中から開いた右クリックのメニューは、枠の外 (body の直下) に出ている。
+      // その項目を押したのは外を押したことにしない
+      if ((e.target as Element | null)?.closest?.(".cm")) return;
       if (!ref.current?.contains(e.target as Node)) onDismiss();
     };
     const onKey = (e: KeyboardEvent) => {
@@ -188,7 +204,7 @@ export default function Manage() {
   /** 書き直している一時メモ */
   const [inboxEditFor, setInboxEditFor] = useState<string | null>(null);
   /** 一時メモの右クリックのメニュー */
-  const [ibMenu, setIbMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [ibMenu, setIbMenu] = useState<{ id: string; x: number; y: number; extra?: MenuEntry[] } | null>(null);
   /** 開いている右クリックのメニュー。どのタスクの、どこに出すか */
   const [menu, setMenu] = useState<{ id: string; x: number; y: number; from: "list" | "matrix" } | null>(
     null,
@@ -1555,7 +1571,7 @@ export default function Manage() {
                   editing={inboxEditFor === t.id}
                   onEditingChange={(open) => setInboxEditFor(open ? t.id : null)}
                   onPromote={() => void promoteWithUndo(t)}
-                  onMenu={(x, y) => setIbMenu({ id: t.id, x, y })}
+                  onMenu={(x, y, extra) => setIbMenu({ id: t.id, x, y, extra })}
                 />
               ))
             )}
@@ -1898,7 +1914,7 @@ export default function Manage() {
               key={`${ibMenu.id}:${ibMenu.x}:${ibMenu.y}`}
               x={ibMenu.x}
               y={ibMenu.y}
-              items={inboxMenuItems(item)}
+              items={[...(ibMenu.extra ?? []), ...inboxMenuItems(item)]}
               keys={memoHints}
               onClose={(restore) => {
                 setIbMenu(null);
@@ -2050,6 +2066,9 @@ export default function Manage() {
  *
  * タスクの行と同じ作法にそろえる: 本文を押せば書き直し、それ以外の所を
  * 押せばその件に止まる (Delete キーや右クリックのメニューが効く)。
+ * 本文を押したときは、読む形のまま押した所にカーソルが立ち、打ち始めた
+ * ところで書き直しの欄に替わる (タスクのメモと同じ)。本文の上で右クリック
+ * すると、コピー・貼り付けなどの項目がその件のメニューの前に付く。
  * ボタンは載せたときだけ出す「タスクへ」と「⋯」の 2 つで、残りは
  * 右クリックと同じメニューにまとめてある。
  */
@@ -2064,10 +2083,16 @@ function InboxRow({
   editing: boolean;
   onEditingChange: (open: boolean) => void;
   onPromote: () => void;
-  onMenu: (x: number, y: number) => void;
+  onMenu: (x: number, y: number, extra?: MenuEntry[]) => void;
 }) {
   const rowRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  /** 読む形のまま置いたカーソル。この間も書き直しの欄は見えないまま置いてある */
+  const [armed, setArmed] = useState<CaretSpot | null>(null);
+  /** 書き直しの欄を開いたら最初に当てる書き換え (メニューの貼り付け・切り取り) */
+  const [startEdit, setStartEdit] = useState<Edit | null>(null);
+  const open = (l: NoteLink) => void openLink(l).then((r) => setFailed(r && `開けませんでした — ${r}`));
 
   /** 書き直しを保存し、Ctrl+Z で戻せるようにする */
   const rewrite = (text: string) => {
@@ -2093,42 +2118,84 @@ function InboxRow({
         if (isTextField(e.target)) return;
         e.preventDefault();
         e.stopPropagation();
+        // 本文の上なら、ふつうの文字と同じ項目を前に付ける。選んでいる
+        // 文字は focus を移す前に拾う
+        const title = titleRef.current;
+        const extra: MenuEntry[] = [];
+        if (title?.contains(e.target as Node)) {
+          const link = linkOfElement(e.target);
+          if (link) extra.push(...linkItems(link, open, setFailed));
+          extra.push(
+            ...viewItems({
+              view: title,
+              value: item.title,
+              x: e.clientX,
+              y: e.clientY,
+              onEdit: (ed) => {
+                setStartEdit(ed);
+                onEditingChange(true);
+              },
+              report: setFailed,
+            }),
+            "sep",
+          );
+        }
         rowRef.current?.focus();
         const [x, y] = menuPoint(e, rowRef.current);
-        onMenu(x, y);
+        onMenu(x, y, extra);
       }}
     >
       {/* 割り込みは急いで書き留めるものなので、誤字も言葉足らずも残る。
           タスク名と同じく、押せばその場で直せるようにしておく。
           複数行を貼ってあることがあるので textarea で受ける */}
-      {editing ? (
+      {(editing || armed) && (
         <InlineArea
           initial={item.title}
           rich
+          ghost={!editing}
+          caretAt={armed?.at}
+          startEdit={startEdit ?? undefined}
+          onWake={() => {
+            setArmed(null);
+            onEditingChange(true);
+          }}
+          onDisarm={(escape) => {
+            setArmed(null);
+            if (escape) rowRef.current?.focus();
+          }}
           onCommit={(text) => {
+            setStartEdit(null);
             onEditingChange(false);
             if (text !== item.title) rewrite(text);
           }}
-          onCancel={() => onEditingChange(false)}
+          onCancel={() => {
+            setStartEdit(null);
+            onEditingChange(false);
+          }}
         />
-      ) : (
+      )}
+      {!editing && (
         <div
+          ref={titleRef}
           className="ib-row-title"
           title="クリックで書き直す"
-          onClick={() => onEditingChange(true)}
+          onClick={(e) => {
+            // 文字を選んでコピーしようとしているときは、カーソルを置かない
+            if (window.getSelection()?.toString()) return;
+            const spot = spotAt(e.currentTarget, item.title, e.clientX, e.clientY);
+            if (spot) setArmed(spot);
+            else onEditingChange(true);
+          }}
         >
           {/* 貼り付けた文章に URL やパスが混ざっていることがある。
               色を付けて、そこだけ押せば開くようにしておく。装飾 (太字・
               箇条書きなど) はタスクのメモと同じく付けて見せ、チェックは
               その場で押せる */}
-          <MarkedLines
-            value={item.title}
-            onOpen={(l) => void openLink(l).then(setFailed)}
-            onToggle={(i) => rewrite(toggleCheck(item.title, i))}
-          />
+          <MarkedLines value={item.title} onOpen={open} onToggle={(i) => rewrite(toggleCheck(item.title, i))} />
+          {armed && <FakeCaret spot={armed} />}
         </div>
       )}
-      {failed && <div className="note-link-error">開けませんでした — {failed}</div>}
+      {failed && <div className="note-link-error">{failed}</div>}
 
       {!editing && (
         <div className="ib-actions" onDoubleClick={(e) => e.stopPropagation()}>
@@ -2425,6 +2492,11 @@ function InlineArea({
   placeholder,
   commitOnBlur = true,
   rich,
+  ghost,
+  caretAt,
+  startEdit,
+  onWake,
+  onDisarm,
   onCommit,
   onCancel,
 }: {
@@ -2434,12 +2506,48 @@ function InlineArea({
   commitOnBlur?: boolean;
   /** 書式を付けられるようにする (一時メモ) */
   rich?: boolean;
+  /**
+   * 見えないまま置いておく (読む形にカーソルを置いただけの間)。入力は
+   * ここが受け、打ち始めたら onWake。見える形にするのは呼んだ側
+   */
+  ghost?: boolean;
+  /** 開いたときのカーソルの位置 */
+  caretAt?: number;
+  /** 開いたら最初に当てる書き換え */
+  startEdit?: Edit;
+  onWake?: () => void;
+  /** 見えないまま離れた / Esc を押した (escape が true) */
+  onDisarm?: (escape: boolean) => void;
   onCommit: (value: string) => void;
   onCancel: () => void;
 }) {
   const [value, setValue] = useState(initial);
   const done = useRef(false);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const menu = useTextMenu();
+  const [failed, setFailed] = useState<string | null>(null);
+
+  useLayoutEffect(() => {
+    const ta = ref.current;
+    if (!ta) return;
+    if (caretAt !== undefined) {
+      ta.focus({ preventScroll: true });
+      ta.setSelectionRange(caretAt, caretAt);
+    }
+    // 開いたときに 1 回だけ
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // React が描き終えてから当てる。描いている最中 (effect の中) に入力として
+  // 当てると、React が欄の値を書き直し、Ctrl+Z で戻せなくなる
+  useEffect(() => {
+    if (!startEdit) return;
+    const id = requestAnimationFrame(() => {
+      const ta = ref.current;
+      if (ta) applyEdit(ta, startEdit, setValue);
+    });
+    return () => cancelAnimationFrame(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // 中身の高さに合わせる。貼り付けた文章が枠に隠れると直せない
   useEffect(() => {
@@ -2460,6 +2568,35 @@ function InlineArea({
     if (make) applyEdit(ta, make(ta.value, ta.selectionStart, ta.selectionEnd), setValue);
   };
 
+  /** 見えないまま押したキー。打つキーなら見える形にして、そのまま通す */
+  const ghostKey = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      onDisarm?.(true);
+      return;
+    }
+    if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      // 読む形の Enter は「書き始める」。確定はしない
+      e.preventDefault();
+      e.stopPropagation();
+      onWake?.();
+      return;
+    }
+    if (e.key === "Tab" || MODIFIER_KEYS.has(e.key)) return;
+    if (e.ctrlKey || e.metaKey) {
+      const make = rich ? formatKey(e) : null;
+      if (make) {
+        e.preventDefault();
+        onWake?.();
+        run(e.currentTarget, make);
+        return;
+      }
+      if (e.key.toLowerCase() === "c") return;
+    }
+    onWake?.();
+  };
+
   const area = (
     <LinkedTextarea
       autoFocus
@@ -2470,10 +2607,41 @@ function InlineArea({
       marks={rich}
       placeholder={placeholder}
       spellCheck={false}
-      onChange={(e) => setValue(e.target.value)}
-      onBlur={() => finish(commitOnBlur)}
+      tabIndex={ghost ? -1 : undefined}
+      onChange={(e) => {
+        setValue(e.target.value);
+        if (ghost) onWake?.();
+      }}
+      onCompositionStart={() => {
+        if (ghost) onWake?.();
+      }}
+      onBlur={() => {
+        // メニューに focus が移っただけ。閉じたら戻ってくる
+        if (menu.open.current) return;
+        if (ghost) onDisarm?.(false);
+        else finish(commitOnBlur);
+      }}
+      onMenu={(e, link) => {
+        const ta = e.currentTarget;
+        menu.show(
+          e.clientX,
+          e.clientY,
+          [
+            ...(link ? linkItems(link, (l) => void openLink(l).then((r) => setFailed(r && `開けませんでした — ${r}`)), setFailed) : []),
+            ...editItems(ta, (ed) => applyEdit(ta, ed, setValue), setFailed),
+          ],
+          () => ta.focus(),
+        );
+      }}
       onKeyDown={(e) => {
-        if (e.nativeEvent.isComposing) return;
+        if (e.nativeEvent.isComposing) {
+          if (ghost) onWake?.();
+          return;
+        }
+        if (ghost) {
+          ghostKey(e);
+          return;
+        }
         const ta = e.currentTarget;
         const make = rich ? formatKey(e) : null;
         if (make) {
@@ -2499,11 +2667,25 @@ function InlineArea({
       }}
     />
   );
-  if (!rich) return area;
+  const extras = (
+    <>
+      {failed && <div className="note-link-error">{failed}</div>}
+      {menu.node}
+    </>
+  );
+  if (!rich) {
+    return (
+      <>
+        {area}
+        {extras}
+      </>
+    );
+  }
   return (
-    <div className="ib-rich">
+    <div className={`ib-rich${ghost ? " is-ghost" : ""}`}>
       {area}
       <FormatBar onRun={(make) => ref.current && run(ref.current, make)} />
+      {extras}
     </div>
   );
 }
@@ -3102,10 +3284,6 @@ function fitHeight(el: HTMLTextAreaElement) {
   el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
 }
 
-type MenuEntry =
-  | "sep"
-  | { id: string; label: string; icon?: React.ReactNode; danger?: boolean; run: () => void };
-
 /**
  * ショートカットキーと行のボタンは、設定で変えられる (src/lib/keys.ts)。
  *
@@ -3190,115 +3368,6 @@ function menuPoint(e: React.MouseEvent, el: HTMLElement | null): [number, number
   return inside ? [e.clientX, e.clientY] : [r.left + 24, r.bottom - 4];
 }
 const xy = ([x, y]: [number, number]) => ({ x, y });
-
-/**
- * 右クリックのメニュー。
- *
- * 押した位置に出し、窓の端では内側に寄せる。↑ ↓ で選んで Enter、Esc か
- * 外を押すか、窓を動かしたら閉じる。項目を押したら閉じてから実行する
- * — 期限やメモのように行の中に入力欄を開くものは、メニューが残っていると
- * focus を取り合う。
- */
-function ContextMenu({
-  x,
-  y,
-  items,
-  keys,
-  onClose,
-}: {
-  x: number;
-  y: number;
-  items: MenuEntry[];
-  /** 項目に添えるショートカットキー (操作の id → キー) */
-  keys: Record<string, string>;
-  onClose: (restoreFocus: boolean) => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState({ left: x, top: y });
-
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    setPos({
-      left: Math.max(4, Math.min(x, window.innerWidth - r.width - 4)),
-      top: Math.max(4, Math.min(y, window.innerHeight - r.height - 4)),
-    });
-    el.querySelector<HTMLButtonElement>("button")?.focus();
-  }, [x, y]);
-
-  useEffect(() => {
-    const outside = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) onClose(false);
-    };
-    const away = () => onClose(false);
-    window.addEventListener("mousedown", outside, true);
-    window.addEventListener("wheel", away, { passive: true });
-    window.addEventListener("resize", away);
-    window.addEventListener("blur", away);
-    return () => {
-      window.removeEventListener("mousedown", outside, true);
-      window.removeEventListener("wheel", away);
-      window.removeEventListener("resize", away);
-      window.removeEventListener("blur", away);
-    };
-  }, [onClose]);
-
-  const move = (delta: number) => {
-    const buttons = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>("button") ?? []);
-    const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    buttons[(i + delta + buttons.length) % buttons.length]?.focus();
-  };
-
-  return (
-    <div
-      ref={ref}
-      className="cm"
-      role="menu"
-      style={{ left: pos.left, top: pos.top }}
-      onContextMenu={(e) => e.preventDefault()}
-      onKeyDown={(e) => {
-        // 一覧の矢印キーの移動に渡さない
-        e.stopPropagation();
-        if (e.key === "Escape") {
-          e.preventDefault();
-          onClose(true);
-        } else if (e.key === "ArrowDown") {
-          e.preventDefault();
-          move(1);
-        } else if (e.key === "ArrowUp") {
-          e.preventDefault();
-          move(-1);
-        } else if (e.key === "Tab") {
-          e.preventDefault();
-          move(e.shiftKey ? -1 : 1);
-        }
-      }}
-    >
-      {items.map((it, i) =>
-        it === "sep" ? (
-          <div key={`sep${i}`} className="cm-sep" />
-        ) : (
-          <button
-            key={it.label}
-            role="menuitem"
-            className={`cm-item${it.danger ? " is-danger" : ""}`}
-            onClick={() => {
-              // 開いた行に止まり直してから実行する。行の中に入力欄を開く
-              // もの (期限・待ち・メモ) は、その後で入力欄が focus を取る
-              onClose(true);
-              it.run();
-            }}
-          >
-            <span className="cm-icon">{it.icon}</span>
-            <span className="cm-label">{it.label}</span>
-            {keys[it.id] && <span className="cm-key">{keys[it.id]}</span>}
-          </button>
-        ),
-      )}
-    </div>
-  );
-}
 
 /**
  * 期限の入力。開いた瞬間にカレンダーを出す。

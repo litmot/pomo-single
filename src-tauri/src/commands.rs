@@ -558,6 +558,88 @@ pub fn open_url(app: AppHandle, url: String) -> R<()> {
         .map_err(|e| e.to_string())
 }
 
+/// クリップボードの文字を読む (メモの右クリックの「貼り付け」)。
+///
+/// 画面の側 (navigator.clipboard.readText) から読むと、WebView2 が
+/// 「クリップボードの参照を許可しますか」と毎回のように尋ねてくる。
+/// 貼り付けのたびに聞かれては使えないので、こちらで読んで渡す。
+/// 書き込み (コピー) は画面の側でも尋ねられないので、そのまま
+#[tauri::command]
+pub fn read_clipboard() -> R<String> {
+    clip::read_text()
+}
+
+#[cfg(windows)]
+mod clip {
+    use std::ffi::c_void;
+
+    const CF_UNICODETEXT: u32 = 13;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn OpenClipboard(hwnd: *mut c_void) -> i32;
+        fn CloseClipboard() -> i32;
+        fn GetClipboardData(format: u32) -> *mut c_void;
+        fn IsClipboardFormatAvailable(format: u32) -> i32;
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GlobalLock(mem: *mut c_void) -> *mut c_void;
+        fn GlobalUnlock(mem: *mut c_void) -> i32;
+        fn GlobalSize(mem: *mut c_void) -> usize;
+    }
+
+    pub fn read_text() -> Result<String, String> {
+        unsafe {
+            if IsClipboardFormatAvailable(CF_UNICODETEXT) == 0 {
+                // 画像だけなど、文字が無い。貼るものが無いだけで失敗ではない
+                return Ok(String::new());
+            }
+            // ほかのアプリが開いている最中だと失敗する。少し待って何度か試す
+            let mut opened = false;
+            for _ in 0..5 {
+                if OpenClipboard(std::ptr::null_mut()) != 0 {
+                    opened = true;
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            if !opened {
+                return Err("clipboard is busy".into());
+            }
+            let text = (|| {
+                let h = GetClipboardData(CF_UNICODETEXT);
+                if h.is_null() {
+                    return Ok(String::new());
+                }
+                let p = GlobalLock(h) as *const u16;
+                if p.is_null() {
+                    return Err("clipboard lock failed".to_string());
+                }
+                // 終わりの 0 までを読む。念のため確保された大きさを超えない
+                let max = GlobalSize(h) / 2;
+                let mut len = 0;
+                while len < max && *p.add(len) != 0 {
+                    len += 1;
+                }
+                let s = String::from_utf16_lossy(std::slice::from_raw_parts(p, len));
+                GlobalUnlock(h);
+                Ok(s)
+            })();
+            CloseClipboard();
+            // Windows の改行 (CRLF) は textarea では LF
+            text.map(|s| s.replace("\r\n", "\n"))
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod clip {
+    pub fn read_text() -> Result<String, String> {
+        Err("clipboard is not supported on this platform".into())
+    }
+}
+
 /// ローカルまたはネットワークのパスをエクスプローラーで開く。
 ///
 /// 受けるのは `C:\...` のようなドライブ付きのパスと `\\server\share` の

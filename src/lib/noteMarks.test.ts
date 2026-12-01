@@ -6,7 +6,10 @@ import {
   listEdit,
   parseInline,
   parseLines,
+  plainInline,
   plainLine,
+  sourceOffset,
+  inlinePositions,
   toggleCheck,
   wrapEdit,
   type Edit,
@@ -66,6 +69,42 @@ describe("plainLine / toggleCheck / lineEndOffset", () => {
   it("行の末尾の位置", () => {
     expect(lineEndOffset("ab\ncde\nf", 1)).toBe(6);
     expect(lineEndOffset("ab", 5)).toBe(2);
+  });
+});
+
+describe("inlinePositions / sourceOffset", () => {
+  it("見えている文字の数は、記号を外した文字と同じ", () => {
+    for (const s of ["a **b** c", "*i* and ~~s~~", "**a *b* c**", "2 * 3 = 6", "**閉じない", ""]) {
+      expect(inlinePositions(s).length).toBe(plainInline(s).length);
+    }
+  });
+
+  it("記号を飛ばして、本文の位置を返す", () => {
+    // 見えているのは「a b c」。b は本文の 4 文字目
+    expect(inlinePositions("a **b** c")).toEqual([0, 1, 4, 7, 8]);
+  });
+
+  it("行の頭と装飾の切れ目", () => {
+    const text = "first\n- **bold** tail\n- [ ] todo";
+    // 2 行目の先頭 (見えている 0 文字目) は「- 」の後ろ
+    expect(sourceOffset(text, 1, 0)).toBe(6 + 2);
+    // 「bol」と「d」の間
+    expect(sourceOffset(text, 1, 3)).toBe(6 + 2 + 5);
+    // 「bold」の直後は、閉じる ** の前 (太字を引き継ぐ)
+    expect(sourceOffset(text, 1, 4)).toBe(6 + 2 + 6);
+    // 「 tail」の頭の空白の後ろ
+    expect(sourceOffset(text, 1, 5)).toBe(6 + 2 + 9);
+    // 行の終わり
+    expect(sourceOffset(text, 1, 99)).toBe(6 + 15);
+    // チェックの行は「- [ ] 」の後ろから
+    expect(sourceOffset(text, 2, 1)).toBe(22 + 6 + 1);
+    // 1 行目の途中
+    expect(sourceOffset(text, 0, 3)).toBe(3);
+  });
+
+  it("空の行と、行数を超えた指定", () => {
+    expect(sourceOffset("a\n\nb", 1, 0)).toBe(2);
+    expect(sourceOffset("a\nb", 5, 0)).toBe(2);
   });
 });
 

@@ -183,6 +183,64 @@ export function lineEndOffset(text: string, index: number): number {
   return pos + (lines[Math.min(index, lines.length - 1)]?.length ?? 0);
 }
 
+/**
+ * 見えている文字が、本文 s のどこにあるか。k 番目の見えている文字の位置を
+ * 並べる (装飾の記号は見えないので飛ばす)。parseInline と同じ読み方をする
+ */
+export function inlinePositions(s: string, base = 0, out: number[] = []): number[] {
+  let i = 0;
+  while (i < s.length) {
+    const pair = s.startsWith("**", i) ? "**" : s.startsWith("~~", i) ? "~~" : null;
+    if (pair) {
+      const close = s.indexOf(pair, i + 2);
+      if (close > i + 2) {
+        inlinePositions(s.slice(i + 2, close), base + i + 2, out);
+        i = close + 2;
+        continue;
+      }
+    } else if (s[i] === "*" && s[i + 1] && s[i + 1] !== " ") {
+      let close = -1;
+      for (let j = i + 2; j < s.length; j++) {
+        if (s[j] === "*" && s[j + 1] !== "*" && s[j - 1] !== "*" && s[j - 1] !== " ") {
+          close = j;
+          break;
+        }
+      }
+      if (close > 0) {
+        inlinePositions(s.slice(i + 1, close), base + i + 1, out);
+        i = close + 1;
+        continue;
+      }
+    }
+    out.push(base + i);
+    i++;
+  }
+  return out;
+}
+
+/**
+ * 読む形の index 行目で、見えている文字の visible 文字目の前は、本文の
+ * どこか。読む形で押した所にカーソルを置くのに使う。
+ *
+ * 文字と文字の間は、前の文字のすぐ後ろを返す。ワープロと同じく、前の
+ * 文字の装飾を引き継いで打てる (「**太字**」の「字」の後ろは閉じる記号の前)。
+ * 行の頭は記号の前、行の終わりは記号も含めた行末
+ */
+export function sourceOffset(text: string, index: number, visible: number): number {
+  const lines = text.split("\n");
+  const n = Math.max(0, Math.min(index, lines.length - 1));
+  let start = 0;
+  for (let i = 0; i < n; i++) start += lines[i].length + 1;
+  const raw = lines[n] ?? "";
+  const [line] = parseLines(raw);
+  // 箇条書きとチェックの頭 (「- 」「- [ ] 」) は見えない
+  const head = raw.length - line.content.length;
+  const pos = inlinePositions(line.content);
+  const k = Math.max(0, Math.min(visible, pos.length));
+  const at = k === 0 ? 0 : k < pos.length ? pos[k - 1] + 1 : line.content.length;
+  return start + head + at;
+}
+
 /* ---- 書くときの補助 ---- */
 
 /** 本文の [from, to) を text に置き換え、選択を [selStart, selEnd) にする */

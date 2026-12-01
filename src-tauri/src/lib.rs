@@ -152,6 +152,7 @@ pub fn run() {
             commands::resize_capture,
             commands::open_url,
             commands::open_path,
+            commands::read_clipboard,
             commands::list_routines,
             commands::create_routine,
             commands::update_routine,

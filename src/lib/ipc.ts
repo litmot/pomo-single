@@ -249,6 +249,8 @@ export const resizeCapture = (height: number) => invoke<void>("resize_capture", 
 export const openUrl = (url: string) => invoke<void>("open_url", { url });
 /** ローカル / ネットワークのパスをエクスプローラーで開く */
 export const openPath = (path: string) => invoke<void>("open_path", { path });
+/** クリップボードの文字を読む。画面の側から読むと WebView2 が許可を尋ねてくるため */
+export const readClipboard = () => invoke<string>("read_clipboard");
 
 /** メモを保存する。空文字を渡すと「メモなし」になる */
 export const setNote = (id: string, note: string) => updateTask(id, { note });
