@@ -17,6 +17,7 @@ import {
   linkOfElement,
   MODIFIER_KEYS,
   spotAt,
+  selectedRange,
   spotAtEnd,
   useTextMenu,
   viewItems,
@@ -310,6 +311,22 @@ export function RichNote({
     onCommit(next);
   };
 
+  /**
+   * 書式のボタンとキー (Ctrl+B など)。読む形で文字を選んでいれば、その範囲に
+   * 付ける (箇条書きなら選んだ行すべて)。選んでいなければ、置いたカーソルの
+   * 所か、それも無ければ末尾に付ける
+   */
+  const formatFromView = (make: MakeEdit) => {
+    const v = viewRef.current;
+    // 書く形に替わると読む形の選択は消えるので、先に本文の位置にしておく
+    const picked = !editing && v ? selectedRange(v, value) : null;
+    edit((ta) => {
+      if (picked) ta.setSelectionRange(picked[0], picked[1]);
+      else if (!editing && !armed) ta.setSelectionRange(ta.value.length, ta.value.length);
+      run(make)(ta);
+    });
+  };
+
   /** カーソルを置いただけのときに押したキー。打つキーなら書く形にして、そのまま通す */
   const armedKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     const ta = e.currentTarget;
@@ -364,7 +381,12 @@ export function RichNote({
         arm(spotAt(e.currentTarget, value, e.clientX, e.clientY));
       }}
       onKeyDown={(e) => {
-        if (e.key === "Enter" && !e.ctrlKey && !e.altKey) {
+        const make = formatKey(e);
+        if (make) {
+          e.preventDefault();
+          e.stopPropagation();
+          formatFromView(make);
+        } else if (e.key === "Enter" && !e.ctrlKey && !e.altKey) {
           e.preventDefault();
           e.stopPropagation();
           edit();
@@ -410,13 +432,7 @@ export function RichNote({
     <div className="rn">
       <FormatBar
         barRef={toolsRef}
-        onRun={(make) =>
-          edit((ta) => {
-            // 読む形から押したときは、末尾に付ける (カーソルを置いてあればそこに)
-            if (!editing && !armed) ta.setSelectionRange(ta.value.length, ta.value.length);
-            run(make)(ta);
-          })
-        }
+        onRun={formatFromView}
       />
       {(editing || armed) && (
         <div className={`rn-edit${editing ? "" : " is-ghost"}`}>

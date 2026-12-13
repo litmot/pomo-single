@@ -60,6 +60,25 @@ pub fn quick_capture(
     Ok(task)
 }
 
+/// 「次にやる 1 件」が id そのものか、id の子孫か。親を待ちやゴミ箱に
+/// 回すと、選んでいた子も一緒に手を動かせなくなる
+fn current_is_under(app: &AppHandle, db: &Db, id: &str) -> bool {
+    let Some(mut cur) = timer::state(app).current_task_id else {
+        return false;
+    };
+    // 親をたどる。壊れたデータで輪になっていても止まるよう、深さに上限を置く
+    for _ in 0..32 {
+        if cur == id {
+            return true;
+        }
+        match db.get_task(&cur).ok().flatten().and_then(|t| t.parent_id) {
+            Some(parent) => cur = parent,
+            None => return false,
+        }
+    }
+    false
+}
+
 #[tauri::command]
 pub fn update_task(app: AppHandle, db: State<'_, Db>, id: String, patch: TaskPatch) -> R<Task> {
     let task = db.update_task(&id, &patch)?;
@@ -107,9 +126,12 @@ pub fn set_waiting(
     waiting_for: Option<String>,
     waiting_until: Option<String>,
 ) -> R<Task> {
+    // 待ちのタスクは手を動かせない。選んだままにしておく意味がない。
+    // 子を選んでいて親を待ちにしたときも同じ (子だけ「次にやる」に残る)。
+    // 待ちにした後は親の状態が変わるので、先に確かめる
+    let release = current_is_under(&app, &db, &id);
     let task = db.set_waiting(&id, waiting_for.as_deref(), waiting_until.as_deref())?;
-    // 待ちのタスクは手を動かせない。選んだままにしておく意味がない
-    if timer::state(&app).current_task_id.as_deref() == Some(id.as_str()) {
+    if release {
         timer::set_current_task(&app, None)?;
     }
     let _ = app.emit(EV_TASKS_CHANGED, ());
@@ -126,9 +148,11 @@ pub fn clear_waiting(app: AppHandle, db: State<'_, Db>, id: String) -> R<Task> {
 /// タスクを一時メモに戻す。名前・メモ・サブタスクを 1 つの文章に畳む。
 #[tauri::command]
 pub fn demote_to_inbox(app: AppHandle, db: State<'_, Db>, id: String) -> R<Task> {
+    // 着手対象だったもの (か、その子) が一時メモに畳まれたら、選択も外す。
+    // 畳むとサブタスクは消えるので、先に確かめる
+    let release = current_is_under(&app, &db, &id);
     let memo = db.demote_to_inbox(&id)?;
-    // 着手対象だったものが一時メモに戻ったら、選択も外す
-    if timer::state(&app).current_task_id.as_deref() == Some(id.as_str()) {
+    if release {
         timer::set_current_task(&app, None)?;
     }
     let _ = app.emit(EV_TASKS_CHANGED, ());
@@ -139,8 +163,10 @@ pub fn demote_to_inbox(app: AppHandle, db: State<'_, Db>, id: String) -> R<Task>
 /// 画面からの「削除」「捨てる」はすべてこちらを通す。
 #[tauri::command]
 pub fn trash_task(app: AppHandle, db: State<'_, Db>, id: String) -> R<()> {
+    // 子も一緒にゴミ箱へ入るので、子を選んでいたときも外す
+    let release = current_is_under(&app, &db, &id);
     db.trash_task(&id)?;
-    if timer::state(&app).current_task_id.as_deref() == Some(id.as_str()) {
+    if release {
         timer::set_current_task(&app, None)?;
     }
     let _ = app.emit(EV_TASKS_CHANGED, ());
@@ -169,9 +195,10 @@ pub fn empty_trash(app: AppHandle, db: State<'_, Db>) -> R<usize> {
 /// ゴミ箱から完全に消す。戻せない。
 #[tauri::command]
 pub fn delete_task(app: AppHandle, db: State<'_, Db>, id: String) -> R<()> {
+    // 消したタスク (か、一緒に消える子) が「次にやる 1 件」だった場合は選択も外す
+    let release = current_is_under(&app, &db, &id);
     db.delete_task(&id)?;
-    // 消したタスクが「次にやる 1 件」だった場合は選択も外す
-    if timer::state(&app).current_task_id.as_deref() == Some(id.as_str()) {
+    if release {
         timer::set_current_task(&app, None)?;
     }
     let _ = app.emit(EV_TASKS_CHANGED, ());

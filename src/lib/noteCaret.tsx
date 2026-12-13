@@ -113,12 +113,21 @@ export function selectedRange(view: HTMLElement, value: string): [number, number
   if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
   const r = sel.getRangeAt(0);
   if (!view.contains(r.commonAncestorContainer)) return null;
-  const at = (node: Node, offset: number, edge: number) => {
-    const row = rowOf(node);
-    if (!row || !view.contains(row)) return edge;
-    return sourceOffset(value, Number(row.dataset.line), visibleBefore(contentOf(row), node, offset));
-  };
-  return [at(r.startContainer, r.startOffset, 0), at(r.endContainer, r.endOffset, value.length)];
+  const startRow = rowOf(r.startContainer);
+  const start =
+    startRow && view.contains(startRow)
+      ? sourceOffset(value, Number(startRow.dataset.line), visibleBefore(contentOf(startRow), r.startContainer, r.startOffset))
+      : 0;
+  const endRow = rowOf(r.endContainer);
+  if (!endRow || !view.contains(endRow)) return [start, value.length];
+  const index = Number(endRow.dataset.line);
+  const visible = visibleBefore(contentOf(endRow), r.endContainer, r.endOffset);
+  // 行をなぞって選ぶと、終わりが次の行の頭に掛かる。その行は選んだうちに
+  // 入れない (箇条書きにするとき、選んでいない次の行まで頭が付く)
+  if (visible === 0 && startRow !== endRow && index > 0) {
+    return [start, Math.max(start, sourceOffset(value, index - 1, Infinity))];
+  }
+  return [start, sourceOffset(value, index, visible)];
 }
 
 /** 読む形に描く、点滅するカーソル */
