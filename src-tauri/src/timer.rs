@@ -810,6 +810,7 @@ mod tests {
             routine_id: None,
             hide_done_subs: false,
             touched_at: None,
+            project_id: None,
             last_worked_at: None,
         }
     }

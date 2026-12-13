@@ -1,6 +1,8 @@
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::db::{Db, ReviewData, Routine, RoutinePatch, Settings, Task, TaskPatch, TodayStats};
+use crate::db::{
+    Db, Project, ProjectPatch, ReviewData, Routine, RoutinePatch, Settings, Task, TaskPatch, TodayStats,
+};
 use crate::timer::{self, TimerSnapshot};
 use crate::windows;
 use crate::{EV_INBOX_ADDED, EV_ROUTINES_CHANGED, EV_SETTINGS_CHANGED, EV_TASKS_CHANGED};
@@ -25,12 +27,14 @@ pub fn create_task(
     status: String,
     parent_id: Option<String>,
     at_top: Option<bool>,
+    project_id: Option<String>,
 ) -> R<Task> {
-    let task = db.create_task_at(
+    let task = db.create_task_in(
         title.trim(),
         &status,
         parent_id.as_deref(),
         at_top.unwrap_or(false),
+        project_id.as_deref(),
     )?;
     let _ = app.emit(EV_TASKS_CHANGED, ());
     Ok(task)
@@ -229,6 +233,68 @@ pub fn reorder_tasks(app: AppHandle, db: State<'_, Db>, ids: Vec<String>) -> R<(
 #[tauri::command]
 pub fn inbox_count(db: State<'_, Db>) -> R<i64> {
     db.inbox_count()
+}
+
+/* ---------------- projects ----------------
+ * プロジェクトの変化もタスクの変化として知らせる。一覧の色の帯と
+ * 絞り込みは、タスクと一緒に読み直すため
+ */
+
+#[tauri::command]
+pub fn list_projects(db: State<'_, Db>) -> R<Vec<Project>> {
+    db.list_projects()
+}
+
+#[tauri::command]
+pub fn create_project(app: AppHandle, db: State<'_, Db>, name: String) -> R<Project> {
+    let p = db.create_project(&name)?;
+    let _ = app.emit(EV_TASKS_CHANGED, ());
+    Ok(p)
+}
+
+#[tauri::command]
+pub fn update_project(app: AppHandle, db: State<'_, Db>, id: String, patch: ProjectPatch) -> R<Project> {
+    let p = db.update_project(&id, &patch)?;
+    let _ = app.emit(EV_TASKS_CHANGED, ());
+    Ok(p)
+}
+
+#[tauri::command]
+pub fn set_project_closed(app: AppHandle, db: State<'_, Db>, id: String, closed: bool) -> R<Project> {
+    let p = db.set_project_closed(&id, closed)?;
+    let _ = app.emit(EV_TASKS_CHANGED, ());
+    Ok(p)
+}
+
+#[tauri::command]
+pub fn delete_project(app: AppHandle, db: State<'_, Db>, id: String) -> R<()> {
+    db.delete_project(&id)?;
+    let _ = app.emit(EV_TASKS_CHANGED, ());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_task_project(
+    app: AppHandle,
+    db: State<'_, Db>,
+    id: String,
+    project_id: Option<String>,
+) -> R<Task> {
+    let t = db.set_task_project(&id, project_id.as_deref())?;
+    let _ = app.emit(EV_TASKS_CHANGED, ());
+    Ok(t)
+}
+
+/// 親タスクをプロジェクトに変える。親は一覧から外れるので、親を選んでいたら外す
+#[tauri::command]
+pub fn convert_to_project(app: AppHandle, db: State<'_, Db>, id: String) -> R<Project> {
+    let release = timer::state(&app).current_task_id.as_deref() == Some(id.as_str());
+    let p = db.convert_to_project(&id)?;
+    if release {
+        timer::set_current_task(&app, None)?;
+    }
+    let _ = app.emit(EV_TASKS_CHANGED, ());
+    Ok(p)
 }
 
 /* ---------------- timer ---------------- */

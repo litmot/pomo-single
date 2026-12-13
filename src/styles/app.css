@@ -381,3 +381,19 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent-focus); }
 .cal-foot { display: flex; justify-content: flex-end; margin-top: 6px; }
 .cal-today { font-size: 11px; padding: 3px 8px; border-radius: 5px; color: var(--text-dim); }
 .cal-today:hover { background: var(--bg-input); color: var(--text); }
+
+/* ---- プロジェクトの色の丸 (表のカード・Focus View・振り返り・メニュー) ---- */
+.pj-dot {
+  display: inline-block;
+  flex: none;
+  border-radius: 50%;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+.cm-pj {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line-strong);
+}
+.cm-pj[style*="background"] { border-color: transparent; }

@@ -1444,3 +1444,156 @@ kbd {
 /* 一時メモの書き直しの欄と、その下の書式のボタン */
 .ib-rich { display: flex; flex-direction: column; gap: 4px; }
 .ib-rich > .rn-tools { margin-left: -6px; }
+
+/* ---- プロジェクト ----
+   一覧の並び (優先順位) は変えず、色の帯と絞り込みで見分ける */
+.tk-pj {
+  position: absolute;
+  left: 0;
+  top: 5px;
+  bottom: 5px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--pj);
+  opacity: 0.9;
+}
+/* 動いていない印は、色の帯と重ならないよう少し右へ */
+.tk-row.has-project .tk-stale { left: 6px; }
+
+.pj-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 0 16px 8px;
+}
+.pj-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: default;
+}
+.pj-chip i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.pj-chip small { font-family: var(--mono); font-size: 10px; color: var(--text-faint); }
+.pj-chip:hover { border-color: var(--line-strong); color: var(--text-dim); }
+.pj-chip.is-on { border-color: var(--text-faint); background: var(--bg-input); color: var(--text); }
+.pj-chip:focus-visible, .pj-add:focus-visible, .pj-memo:focus-visible { outline: 1px solid var(--accent-focus); outline-offset: 1px; }
+.pj-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  min-width: 22px;
+  justify-content: center;
+  padding: 0 6px;
+  border: 1px dashed var(--line);
+  border-radius: 11px;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 11px;
+}
+.pj-add:hover { border-color: var(--line-strong); color: var(--text-dim); }
+.pj-add.is-labeled { padding: 0 9px; }
+.pj-sp { flex: 1; }
+.pj-memo {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 11px;
+}
+.pj-memo:hover, .pj-memo.is-on { border-color: var(--line-strong); color: var(--text); }
+.pj-memo.has-note { color: var(--text-dim); }
+.pj-input {
+  height: 22px;
+  min-width: 180px;
+  padding: 0 8px;
+  font-size: 12px;
+  border-radius: 6px;
+}
+
+/* タスクに付けるプロジェクトを選ぶ板 (右クリックのメニューと同じ見た目) */
+.pj-pick { width: 240px; gap: 4px; }
+.pj-pick .pj-input { width: 100%; height: 26px; }
+.pj-pick-list { display: flex; flex-direction: column; max-height: 240px; overflow-y: auto; }
+.pj-pick-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 12px;
+  text-align: left;
+}
+.pj-pick-item i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.pj-pick-item small { margin-left: auto; font-size: 10px; color: var(--text-faint); }
+.pj-pick-item.is-at { background: #2f3541; color: var(--text); }
+.pj-pick-item.is-extra { color: var(--text-faint); }
+.pj-pick-item.is-extra.is-at { color: var(--text); }
+.pj-pick-empty { padding: 6px 10px; font-size: 11px; color: var(--text-faint); }
+
+/* プロジェクトの名前・色・メモ。絞り込みのすぐ下に開く */
+.pj-panel {
+  flex: none;
+  margin: 0 16px 8px;
+  padding: 10px;
+  background: var(--bg-raised);
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--pj);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 55%;
+  overflow-y: auto;
+}
+.pj-panel .rn-view, .pj-panel .lk-area { width: 100%; min-height: 90px; }
+.pj-panel-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pj-name {
+  flex: 1;
+  min-width: 140px;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+.pj-name:hover { border-color: var(--line); }
+.pj-name:focus { background: var(--bg-input); }
+.pj-colors { display: inline-flex; gap: 5px; }
+.pj-colors button {
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  outline: none;
+}
+.pj-colors button.is-on { border-color: var(--text); }
+.pj-colors button:focus-visible { box-shadow: 0 0 0 2px var(--accent-focus); }
+
+/* 設定の「終えたプロジェクト」 */
+.pj-closed { list-style: none; margin: 0; padding: 4px 12px 10px; display: flex; flex-direction: column; gap: 6px; }
+.pj-closed li { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.pj-closed-name { color: var(--text-dim); }
+.pj-closed small { flex: 1; font-size: 11px; color: var(--text-faint); }
+.pj-closed .btn { padding: 2px 10px; font-size: 11.5px; }

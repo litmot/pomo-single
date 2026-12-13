@@ -23,6 +23,7 @@ const task = (id: string, over: Partial<Task> = {}): Task => ({
   hideDoneSubs: false,
   touchedAt: null,
   lastWorkedAt: null,
+  projectId: null,
   ...over,
 });
 

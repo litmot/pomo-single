@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { listen } from "@tauri-apps/api/event";
 import * as ipc from "../lib/ipc";
 import { RichNote } from "../lib/RichNote";
+import { ProjectDot } from "../lib/Projects";
 import { AwayPicker } from "../lib/AwayPicker";
 import { focusStop, rowNavHandler, verticalNavHandler } from "../lib/keynav";
 import { CheckIcon, NoteIcon, SubtaskIcon, WaitIcon } from "../lib/icons";
@@ -24,6 +25,7 @@ import {
   formatClock,
   formatDue,
   isBreak,
+  type Project,
   type Settings,
   type Task,
   type TimerSnapshot,
@@ -146,6 +148,8 @@ export default function Focus() {
   /** 同じ仕事の内訳。既定では畳んでおく */
   const [siblings, setSiblings] = useState<Task[]>([]);
   const [subOpen, setSubOpen] = useState(false);
+  /** 着手中タスクのプロジェクト。タスク名の前に色の丸を出す */
+  const [project, setProject] = useState<Project | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [inbox, setInbox] = useState(0);
   const [pulse, setPulse] = useState(false);
@@ -162,17 +166,22 @@ export default function Focus() {
     wantedTaskId.current = taskId;
     if (!taskId) {
       setTask(null);
+      setProject(null);
       setParentTask(null);
       setSiblings([]);
       return;
     }
-    const all = await ipc.listTasks(["todo", "doing", "waiting", "done"]);
+    const [all, projects] = await Promise.all([
+      ipc.listTasks(["todo", "doing", "waiting", "done"]),
+      ipc.listProjects(),
+    ]);
     // 引き継ぎ時は tasks://changed と timer://phase が続けて飛ぶ。
     // 古い ID での応答が後から届いて新しい表示を上書きするのを防ぐ。
     if (wantedTaskId.current !== taskId) return;
 
     const current = all.find((t) => t.id === taskId) ?? null;
     setTask(current);
+    setProject(projects.find((p) => p.id === current?.projectId) ?? null);
 
     // 着手中が親なら its 子、サブタスクなら同じ親の兄弟を束ねる。
     // どちらの場合も「約束した 1 件の内訳」という同じ意味になる。
@@ -461,6 +470,7 @@ export default function Focus() {
                 {/* サブタスクに着手しているときは、どの仕事の内訳かを見失わせない */}
                 {parentTask && <div className="focus-parent">{parentTask.title}</div>}
                 <div className={`focus-task${task ? "" : " is-empty"}`}>
+                  {task && <ProjectDot project={project} size={9} />}
                   {task ? task.title : "タスク未選択"}
                 </div>
               </div>

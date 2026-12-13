@@ -27,6 +27,15 @@ import {
 import type { Edit } from "../lib/noteMarks";
 import { continueListEdit, toggleCheck } from "../lib/noteMarks";
 import { AwayPicker, clockOf } from "../lib/AwayPicker";
+import {
+  NO_PROJECT,
+  ProjectBar,
+  ProjectDot,
+  ProjectPanel,
+  ProjectPicker,
+  inProjectFilter,
+  type ProjectFilter,
+} from "../lib/Projects";
 import { TimeInput } from "../lib/TimeInput";
 import { Calendar, addDays as addDaysIso, addMonths } from "../lib/Calendar";
 import { isTextField, record, redoLast, undoLast } from "../lib/undo";
@@ -54,7 +63,9 @@ import {
   URGENT_DAYS,
   nextOccurrence,
   planUntil,
+  projectColor,
   toTimeInput,
+  type Project,
   type Routine,
   type RoutinePeriod,
   type Settings,
@@ -253,6 +264,21 @@ export default function Manage() {
   const [inboxDraft, setInboxDraft] = useState<"top" | "bottom" | null>(null);
   /** 直前に戻した操作。数秒だけ見せる */
   const [undone, setUndone] = useState<string | null>(null);
+  /** プロジェクト (終えたものも含む) */
+  const [projects, setProjects] = useState<Project[]>([]);
+  /**
+   * 絞り込み。表と同じく覚えない — 次に開いたときは「すべて」から。
+   * 絞ったまま忘れると、ほかのプロジェクトのタスクが消えたように見える
+   */
+  const [projectFilter, setProjectFilter] = useState<ProjectFilter>(null);
+  /** メモ・名前・色の欄を開いているプロジェクト */
+  const [projectPanel, setProjectPanel] = useState<{ id: string; focusName: boolean } | null>(null);
+  /** タスクに付けるプロジェクトを選ぶ板 */
+  const [projectPick, setProjectPick] = useState<{ taskId: string; x: number; y: number } | null>(null);
+  /** 絞り込みのボタンの右クリックのメニュー。ask は「終える」で残りの扱いを聞いているとき */
+  const [projectMenu, setProjectMenu] = useState<{ id: string; x: number; y: number; ask?: boolean } | null>(
+    null,
+  );
 
   // Ctrl+Z で直前の操作を戻し、Ctrl+Y (Ctrl+Shift+Z) でやり直す。
   // 入力欄の中では文字の取り消しに譲る
@@ -287,7 +313,9 @@ export default function Manage() {
   const addFromDraft = async (title: string) => {
     const atTop = taskDraft === "top";
     setTaskDraft(null);
-    const task = await ipc.createTask(title, "todo", null, atTop);
+    // プロジェクトで絞っている間に足したものには、そのプロジェクトを付ける
+    const pj = projectFilter && projectFilter !== NO_PROJECT ? projectFilter : null;
+    const task = await ipc.createTask(title, "todo", null, atTop, pj);
     record("追加", () => ipc.trashTask(task.id), () => ipc.restoreTask(task.id));
     justAdded.current = task.id;
     setDueEditingFor(task.id);
@@ -303,7 +331,7 @@ export default function Manage() {
   /** 期限の入力を閉じたあと、続けて打てるよう追加欄に戻る */
 
   const reload = useCallback(async () => {
-    const [t, s, st, tr, cfg] = await Promise.all([
+    const [t, s, st, tr, cfg, pj] = await Promise.all([
       ipc.listTasks(["inbox", "todo", "doing", "waiting", "someday", "done"]),
       ipc.timerState(),
       ipc.todayStats(),
@@ -312,8 +340,10 @@ export default function Manage() {
       // 画面が待ち受けを始める前に起きるので、通知だけでは取りこぼす。
       // 読み直しのたびに取り直して、案内と実際のキーを食い違わせない。
       ipc.getSettings(),
+      ipc.listProjects(),
     ]);
     setTasks(t);
+    setProjects(pj);
     setSnap(s);
     setStats(st);
     setTrash(tr);
@@ -358,7 +388,8 @@ export default function Manage() {
     const active = tasks.filter(
       (t) => t.status !== "inbox" && t.status !== "archived" && t.status !== "trashed",
     );
-    const parents = active.filter((t) => !t.parentId);
+    // プロジェクトで絞る。サブタスクは親と同じプロジェクトを持つので、親だけ見ればよい
+    const parents = active.filter((t) => !t.parentId && inProjectFilter(t, projectFilter));
     const bundle = (p: Task) => ({ task: p, subs: active.filter((s) => s.parentId === p.id) });
     // 待ちを書き直している行は、書き始めたときの置き場所から動かさない
     const at = (p: Task) => (waitPin?.id === p.id ? waitPin.place : placeOf(p));
@@ -370,7 +401,17 @@ export default function Manage() {
       someday: pick("someday"),
       done: pick("done"),
     };
-  }, [tasks, waitPin]);
+  }, [tasks, waitPin, projectFilter]);
+
+  const openProjects = useMemo(() => projects.filter((p) => !p.closedAt), [projects]);
+  const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
+  // 絞っていたプロジェクトを終えた (消した) ら、「すべて」に戻す
+  useEffect(() => {
+    if (projectFilter && projectFilter !== NO_PROJECT && !openProjects.some((p) => p.id === projectFilter)) {
+      setProjectFilter(null);
+    }
+    if (projectPanel && !projectById.has(projectPanel.id)) setProjectPanel(null);
+  }, [openProjects, projectById, projectFilter, projectPanel]);
 
   // 待ちの欄を開いたときの置き場所を覚え、閉じたら放す
   useEffect(() => {
@@ -656,6 +697,139 @@ export default function Manage() {
       () => ipc.updateTask(t.id, { importance: next }),
     );
   };
+
+  /** タスクのプロジェクトを付け替える (null で外す)。子も一緒に変わる */
+  const setProjectWithUndo = async (t: Task, projectId: string | null) => {
+    const was = t.projectId ?? null;
+    if (was === projectId) return;
+    await ipc.setTaskProject(t.id, projectId);
+    record(
+      projectId ? "プロジェクトを付ける" : "プロジェクトを外す",
+      () => ipc.setTaskProject(t.id, was),
+      () => ipc.setTaskProject(t.id, projectId),
+    );
+  };
+
+  /** 選ぶ板を、そのタスクの行 (表ならカード) の下に開く */
+  const openProjectPicker = (t: Task, at?: { x: number; y: number }) => {
+    const owner = t.parentId ? (tasks.find((x) => x.id === t.parentId) ?? t) : t;
+    if (at) {
+      setProjectPick({ taskId: owner.id, ...at });
+      return;
+    }
+    // 表を開いているときは、一覧の行は隠れていて大きさが無い。見えているほうに出す
+    const r = Array.from(document.querySelectorAll<HTMLElement>(`[data-task-id="${t.id}"]`))
+      .map((el) => el.getBoundingClientRect())
+      .find((b) => b.width > 0);
+    setProjectPick({ taskId: owner.id, x: (r?.left ?? 80) + 24, y: (r?.bottom ?? 80) - 4 });
+  };
+
+  /** 親タスクをプロジェクトに変える。子は親の位置に並び、親は一覧から外れる */
+  const convertToProject = async (t: Task) => {
+    const p = await ipc.convertToProject(t.id);
+    setProjectFilter(p.id);
+    setUndone(`「${p.name}」をプロジェクトにしました`);
+  };
+
+  /**
+   * プロジェクトを終える。残っているタスク (完了していない親) があれば、
+   * 先に扱いを決める: プロジェクトを外して一覧に残す / いつかへ回す /
+   * まとめてゴミ箱へ。終えたプロジェクトは選ぶ一覧と絞り込みから消えるが、
+   * 振り返りでは名前と色が残り、設定から戻せる
+   */
+  const leftoversOf = (p: Project) =>
+    tasks.filter(
+      (t) => !t.parentId && t.projectId === p.id && ["todo", "doing", "waiting", "someday"].includes(t.status),
+    );
+  const closeProject = async (p: Project, how: "keep" | "unassign" | "someday" | "trash") => {
+    const rest = how === "keep" ? [] : leftoversOf(p);
+    const undo: (() => Promise<unknown>)[] = [];
+    const redo: (() => Promise<unknown>)[] = [];
+    // 選んでいたタスクが一覧から外れるなら、選択も外す
+    const leaving = rest.some((t) => t.id === currentId || t.id === currentParentId);
+    if (leaving && how !== "unassign") await ipc.setCurrentTask(null);
+    for (const t of rest) {
+      if (how === "unassign") {
+        await ipc.setTaskProject(t.id, null);
+        undo.push(() => ipc.setTaskProject(t.id, p.id));
+        redo.push(() => ipc.setTaskProject(t.id, null));
+      } else if (how === "someday" && t.status !== "someday") {
+        const was = t.status;
+        await ipc.setTaskStatus(t.id, "someday");
+        undo.push(() => ipc.setTaskStatus(t.id, was));
+        redo.push(() => ipc.setTaskStatus(t.id, "someday"));
+      } else if (how === "trash") {
+        await ipc.trashTask(t.id);
+        undo.push(() => ipc.restoreTask(t.id));
+        redo.push(() => ipc.trashTask(t.id));
+      }
+    }
+    await ipc.setProjectClosed(p.id, true);
+    record(
+      "プロジェクトを終える",
+      async () => {
+        await ipc.setProjectClosed(p.id, false);
+        for (const f of undo) await f();
+      },
+      async () => {
+        for (const f of redo) await f();
+        await ipc.setProjectClosed(p.id, true);
+      },
+    );
+    setUndone(`「${p.name}」を終えました (Ctrl+Z で戻す)`);
+  };
+
+  /** 絞り込みのボタンの右クリックのメニュー */
+  const projectMenuItems = (p: Project, ask: boolean): MenuEntry[] => {
+    const rest = leftoversOf(p);
+    if (ask) {
+      const n = rest.length;
+      return [
+        { id: "unassign", label: `残り ${n} 件はプロジェクトを外して一覧に残す`, run: () => void closeProject(p, "unassign") },
+        { id: "someday", label: `残り ${n} 件をいつかへ回す`, run: () => void closeProject(p, "someday") },
+        {
+          id: "trash",
+          label: `残り ${n} 件をゴミ箱に入れる`,
+          icon: <RemoveIcon size={11} />,
+          danger: true,
+          run: () => void closeProject(p, "trash"),
+        },
+        "sep",
+        { id: "cancel", label: "やめる", run: () => undefined },
+      ];
+    }
+    const used = tasks.some((t) => t.projectId === p.id);
+    const items: MenuEntry[] = [
+      { id: "memo", label: "メモ", icon: <NoteIcon size={12} />, run: () => setProjectPanel({ id: p.id, focusName: false }) },
+      { id: "edit", label: "名前と色を変える", run: () => setProjectPanel({ id: p.id, focusName: true }) },
+      "sep",
+      {
+        id: "close",
+        label: rest.length ? `このプロジェクトを終える… (残り ${rest.length} 件)` : "このプロジェクトを終える",
+        run: () => {
+          if (rest.length === 0) void closeProject(p, "keep");
+          // 残りの扱いを、同じ場所に出し直したメニューで聞く
+          else setProjectMenu({ id: p.id, ...lastMenuAt.current, ask: true });
+        },
+      },
+    ];
+    if (!used) {
+      items.push({
+        id: "delete",
+        label: "削除 (タスクが付いていないときだけ)",
+        icon: <RemoveIcon size={11} />,
+        danger: true,
+        run: () =>
+          void ipc
+            .deleteProject(p.id)
+            .then(() => setUndone(`「${p.name}」を削除しました`))
+            .catch((e) => setUndone(String(e))),
+      });
+    }
+    return items;
+  };
+  /** 「終える」で聞き直すときに、同じ場所へ出すため */
+  const lastMenuAt = useRef({ x: 0, y: 0 });
 
   const clearWaitingWithUndo = async (t: Task) => {
     const was = { waitingFor: t.waitingFor ?? "", waitingUntil: t.waitingUntil ?? "" };
@@ -969,6 +1143,7 @@ export default function Manage() {
         keys={taskKeys}
         onAction={(id) => runTaskAction(t, id)}
         staleDays={isSub ? undefined : staleDays.get(t.id)}
+        project={t.projectId ? projectById.get(t.projectId) : undefined}
         onDemote={() => void ipc.demoteToInbox(t.id)}
         onMenu={(x, y) => setMenu({ id: t.id, x, y, from: "list" })}
         waitingEditing={waitingEditFor === t.id}
@@ -1194,6 +1369,7 @@ export default function Manage() {
                         ⠿
                       </span>
                       <span className="mx-card-name">
+                        <ProjectDot project={t.projectId ? projectById.get(t.projectId) : undefined} />
                         {t.routineId && <span className="mx-card-rt">↻</span>}
                         {t.title || "(名前なし)"}
                       </span>
@@ -1297,6 +1473,16 @@ export default function Manage() {
       if (t.due) items.push({ id: "clearDue", label: "期限を外す", run: () => void setDue(t, "") });
     }
     items.push({ id: "memo", label: "メモ", icon: <NoteIcon size={12} />, run: inList(() => setNoteOpenFor(t.id)) });
+    // プロジェクトは親タスクに付ける (サブタスクは親に従う)
+    if (!isSub) {
+      const pj = t.projectId ? projectById.get(t.projectId) : undefined;
+      items.push({
+        id: "project",
+        label: pj ? `プロジェクトを変える… (${pj.name})` : "プロジェクトを付ける…",
+        icon: <span className="cm-pj" style={{ background: pj ? projectColor(pj) : undefined }} />,
+        run: () => openProjectPicker(t, menu && menu.id === t.id ? { x: menu.x, y: menu.y } : undefined),
+      });
+    }
     if (!isSub && !done) {
       const important = t.importance === 1;
       items.push({
@@ -1338,6 +1524,14 @@ export default function Manage() {
               },
             },
       );
+    }
+    // プロジェクトの名前で作った親タスクを、プロジェクトに置き換える
+    if (!isSub && !done && !t.projectId && tasks.some((x) => x.parentId === t.id)) {
+      items.push({
+        id: "convert",
+        label: "プロジェクトに変える",
+        run: () => void convertToProject(t),
+      });
     }
     items.push("sep");
     items.push({ id: "demote", label: "一時メモに戻す", run: () => void ipc.demoteToInbox(t.id) });
@@ -1461,6 +1655,7 @@ export default function Manage() {
           onTab={setReviewOpen}
           onClose={() => setReviewOpen(null)}
           tasks={tasks}
+          projects={projects}
           routineCount={routines.length}
           currentId={currentId}
           onGo={goFromReview}
@@ -1796,6 +1991,35 @@ export default function Manage() {
               </button>
             )}
           </div>
+          <ProjectBar
+            projects={openProjects}
+            tasks={tasks}
+            filter={projectFilter}
+            onFilter={(f) => {
+              setProjectFilter(f);
+              setProjectPanel(null);
+            }}
+            onMenu={(p, x, y) => {
+              lastMenuAt.current = { x, y };
+              setProjectMenu({ id: p.id, x, y });
+            }}
+            onOpenPanel={(p) =>
+              setProjectPanel((v) => (v?.id === p.id ? null : { id: p.id, focusName: false }))
+            }
+            panelOpen={projectPanel !== null}
+          />
+          {projectPanel &&
+            (() => {
+              const p = projectById.get(projectPanel.id);
+              return p ? (
+                <ProjectPanel
+                  key={p.id}
+                  project={p}
+                  focusName={projectPanel.focusName}
+                  onClose={() => setProjectPanel(null)}
+                />
+              ) : null;
+            })()}
           {taskView === "matrix" && renderMatrix()}
           <div
             className="mg-scroll"
@@ -1946,6 +2170,48 @@ export default function Manage() {
           );
         })()}
 
+      {projectPick &&
+        (() => {
+          const t = tasks.find((x) => x.id === projectPick.taskId);
+          if (!t) return null;
+          const back = () => document.querySelector<HTMLElement>(`[data-task-id="${t.id}"]`)?.focus();
+          return (
+            <ProjectPicker
+              x={projectPick.x}
+              y={projectPick.y}
+              projects={openProjects}
+              current={t.projectId}
+              onPick={(id) => {
+                setProjectPick(null);
+                void setProjectWithUndo(t, id);
+                back();
+              }}
+              onCreate={(name) => {
+                setProjectPick(null);
+                void ipc.createProject(name).then((p) => setProjectWithUndo(t, p.id));
+                back();
+              }}
+              onClose={() => setProjectPick(null)}
+            />
+          );
+        })()}
+
+      {projectMenu &&
+        (() => {
+          const p = projectById.get(projectMenu.id);
+          if (!p) return null;
+          return (
+            <ContextMenu
+              key={`${projectMenu.id}:${projectMenu.ask ? "ask" : "menu"}`}
+              x={projectMenu.x}
+              y={projectMenu.y}
+              items={projectMenuItems(p, Boolean(projectMenu.ask))}
+              keys={{}}
+              onClose={() => setProjectMenu(null)}
+            />
+          );
+        })()}
+
       {undone && <div className="mg-undone">{undone}</div>}
 
       {/* 開始ボタンは下端の右寄せ。OK ボタンと同じ位置に置いて、
@@ -2041,6 +2307,7 @@ export default function Manage() {
 
       {showSettings && settings && (
         <SettingsCard
+          closedProjects={projects.filter((p) => p.closedAt)}
           initial={settings}
           onClose={() => setShowSettings(false)}
           onSaved={(s) => {
@@ -2720,6 +2987,7 @@ function TaskRow({
   keys,
   onAction,
   staleDays,
+  project,
   onDemote,
   onMenu,
   waitingEditing,
@@ -2758,6 +3026,8 @@ function TaskRow({
   onAction: (id: string) => void;
   /** 動いていない日数 (見直したほうがよいときだけ) */
   staleDays?: number;
+  /** 属するプロジェクト。行の左端に色の印を出す */
+  project?: Project;
   onDemote: () => void;
   /** 右クリック (やアプリケーションキー) で、この行のメニューを開く */
   onMenu: (x: number, y: number) => void;
@@ -2892,6 +3162,7 @@ function TaskRow({
     dragging ? "is-dragging" : "",
     dropZone ? `drop-${dropZone}` : "",
     titleEditing ? "is-editing" : "",
+    project ? "has-project" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -2915,7 +3186,12 @@ function TaskRow({
       // キーボードで行に止まれるように。矢印キーの動きは一覧側で受ける
       tabIndex={0}
       data-task-id={task.id}
-      style={{ "--buttons": `${buttonsWidth}px` } as React.CSSProperties}
+      style={
+        {
+          "--buttons": `${buttonsWidth}px`,
+          ...(project ? { "--pj": projectColor(project) } : {}),
+        } as React.CSSProperties
+      }
       onDoubleClick={() => {
         // 名前の上でダブルクリックすると、ブラウザが単語を選択した状態で
         // 届く。選択のつもりで押した人に青い反転を残さない
@@ -2944,6 +3220,8 @@ function TaskRow({
     >
       {/* 動いていないタスクの印。行の左端の小さな点だけにして、並びや
           名前の幅は変えない。載せると日数が出る */}
+      {/* プロジェクトの色。行の左端の細い帯にして、名前の幅や並びは変えない */}
+      {project && <span className="tk-pj" title={`プロジェクト: ${project.name}`} />}
       {staleDays !== undefined && (
         <span className="tk-stale" title={`${staleDays} 日動きなし — 朝の整理で見直せます`} />
       )}
@@ -3312,6 +3590,7 @@ const TASK_KEY_ACTIONS: { id: string; label: string }[] = [
   { id: "due", label: "期限" },
   { id: "memo", label: "メモ" },
   { id: "important", label: "重要" },
+  { id: "project", label: "プロジェクト" },
   { id: "sub", label: "サブタスクを追加" },
   { id: "someday", label: "いつかへ回す / 一覧に戻す" },
   { id: "demote", label: "一時メモに戻す" },
@@ -4017,10 +4296,13 @@ function KeyField({
 }
 
 function SettingsCard({
+  closedProjects,
   initial,
   onClose,
   onSaved,
 }: {
+  /** 終えたプロジェクト。ここから戻せる */
+  closedProjects: Project[];
   initial: Settings;
   onClose: () => void;
   onSaved: (s: Settings) => void;
@@ -4343,6 +4625,7 @@ function SettingsCard({
           </span>
         </div>
           <ButtonsAndKeys s={s} setS={setS} />
+          <ClosedProjects projects={closedProjects} />
         </div>
 
         <div className="mg-card-foot">
@@ -4354,6 +4637,49 @@ function SettingsCard({
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * 終えたプロジェクト。戻すと、選ぶ一覧と絞り込みにまた出る。
+ * 設定の保存とは関係なく、押したときに戻す
+ */
+function ClosedProjects({ projects }: { projects: Project[] }) {
+  const [open, setOpen] = useState(false);
+  if (projects.length === 0) return null;
+  return (
+    <div className="bk">
+      <button className="bk-head" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+        終えたプロジェクト {projects.length} 件 {open ? "▾" : "▸"}
+      </button>
+      {open && (
+        <ul className="pj-closed">
+          {projects.map((p) => (
+            <li key={p.id}>
+              <ProjectDot project={p} />
+              <span className="pj-closed-name">{p.name}</span>
+              <small>{p.closedAt ? `${new Date(p.closedAt).toLocaleDateString()} に終えた` : ""}</small>
+              <button
+                className="btn"
+                onClick={() =>
+                  void ipc
+                    .setProjectClosed(p.id, false)
+                    .then(() =>
+                      record(
+                        "プロジェクトを戻す",
+                        () => ipc.setProjectClosed(p.id, true),
+                        () => ipc.setProjectClosed(p.id, false),
+                      ),
+                    )
+                }
+              >
+                戻す
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

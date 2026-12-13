@@ -91,6 +91,7 @@ export const DEFAULT_TASK_KEYS: Record<string, string> = {
   due: "D",
   memo: "M",
   important: "I",
+  project: "P",
   sub: "+",
   someday: "S",
   demote: "",

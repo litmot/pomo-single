@@ -197,6 +197,44 @@ export function summarize(data: ReviewData, from: number, to: number): Summary {
   };
 }
 
+/* ---------------- プロジェクト別 ---------------- */
+
+/** プロジェクトごとの集計。projectId が null の行は「プロジェクトなし」 */
+export interface ProjectTotal {
+  projectId: string | null;
+  pomodoros: number;
+  /** 数えたポモドーロの中で、そのプロジェクトのタスクをやっていた時間 (ms) */
+  focusMs: number;
+}
+
+/**
+ * 期間のポモドーロを、プロジェクトごとに数える。
+ *
+ * 1 本の中でプロジェクトをまたいで切り替えたときは、どちらにも 1 本と数える
+ * (タスクごとの数え方と同じ)。時間は区間の長さで分けるので、足すと全体と
+ * 一致する。プロジェクトはそのときのタスクの名札で見る — サブタスクも
+ * 親と同じものを持っている
+ */
+export function projectTotals(summary: Summary, data: ReviewData): ProjectTotal[] {
+  const projectOf = new Map(data.tasks.map((t) => [t.id, t.projectId ?? null]));
+  const counted = new Set(
+    data.sessions.filter(countsAsPomodoro).map((s) => s.id),
+  );
+  const pom = new Map<string | null, Set<string>>();
+  const ms = new Map<string | null, number>();
+  for (const g of summary.segments) {
+    if (!counted.has(g.sessionId)) continue;
+    const key = g.taskId ? (projectOf.get(g.taskId) ?? null) : null;
+    if (!pom.has(key)) pom.set(key, new Set());
+    pom.get(key)!.add(g.sessionId);
+    ms.set(key, (ms.get(key) ?? 0) + (g.end - g.start));
+  }
+  return [...pom.entries()]
+    .map(([projectId, ids]) => ({ projectId, pomodoros: ids.size, focusMs: ms.get(projectId) ?? 0 }))
+    // 多い順。プロジェクトなしは最後
+    .sort((a, b) => (a.projectId === null ? 1 : 0) - (b.projectId === null ? 1 : 0) || b.focusMs - a.focusMs);
+}
+
 /* ---------------- 日付 ---------------- */
 
 /** その日の 0:00 (ローカル) */

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AwayKind,
+  Project,
   Routine,
   RoutinePatch,
   Settings,
@@ -32,13 +33,14 @@ export interface TaskPatch {
 export const listTasks = (statuses?: TaskStatus[]) =>
   invoke<Task[]>("list_tasks", { statuses: statuses ?? null });
 
-/** `atTop` なら一覧の先頭に、省略すれば末尾に積む */
+/** `atTop` なら一覧の先頭に、省略すれば末尾に積む。サブタスクは親のプロジェクトに入る */
 export const createTask = (
   title: string,
   status: TaskStatus,
   parentId?: string | null,
   atTop = false,
-) => invoke<Task>("create_task", { title, status, parentId: parentId ?? null, atTop });
+  projectId: string | null = null,
+) => invoke<Task>("create_task", { title, status, parentId: parentId ?? null, atTop, projectId });
 
 /** Quick Capture 専用。必ず inbox に入り、inbox://added を emit する */
 export const quickCapture = (title: string, atTop = false) =>
@@ -74,6 +76,31 @@ export const demoteToInbox = (id: string) => invoke<Task>("demote_to_inbox", { i
 /** 画面からの「削除」「捨てる」はこちら。戻せる */
 export const trashTask = (id: string) => invoke<void>("trash_task", { id });
 export const restoreTask = (id: string) => invoke<Task>("restore_task", { id });
+/* ---------- プロジェクト ---------- */
+
+export interface ProjectPatch {
+  name?: string;
+  color?: string;
+  /** 空文字を渡すとメモを外す */
+  note?: string;
+}
+
+/** 終えたものも含めて全部 */
+export const listProjects = () => invoke<Project[]>("list_projects");
+export const createProject = (name: string) => invoke<Project>("create_project", { name });
+export const updateProject = (id: string, patch: ProjectPatch) =>
+  invoke<Project>("update_project", { id, patch });
+/** 終える / 戻す。残っているタスクの扱いは先に済ませておく */
+export const setProjectClosed = (id: string, closed: boolean) =>
+  invoke<Project>("set_project_closed", { id, closed });
+/** タスクが 1 件も付いていないときだけ消せる */
+export const deleteProject = (id: string) => invoke<void>("delete_project", { id });
+/** タスクのプロジェクトを付け替える (null で外す)。子も一緒に変わる */
+export const setTaskProject = (id: string, projectId: string | null) =>
+  invoke<Task>("set_task_project", { id, projectId });
+/** 親タスクをプロジェクトに変える。子はそのプロジェクトのタスクとして親の位置に並ぶ */
+export const convertToProject = (id: string) => invoke<Project>("convert_to_project", { id });
+
 /* ---------- 定型タスク ---------- */
 
 export const listRoutines = () => invoke<Routine[]>("list_routines");

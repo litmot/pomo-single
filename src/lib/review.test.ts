@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reportDone, reportPlan, segmentsOf, startOfWeek, summarize, ymd, type ReviewData, type SessionRecord } from "./review";
+import { projectTotals, reportDone, reportPlan, segmentsOf, startOfWeek, summarize, ymd, type ReviewData, type SessionRecord } from "./review";
 import type { Task } from "./types";
 
 const task = (id: string, over: Partial<Task> = {}): Task => ({
@@ -23,6 +23,7 @@ const task = (id: string, over: Partial<Task> = {}): Task => ({
   hideDoneSubs: false,
   touchedAt: null,
   lastWorkedAt: null,
+  projectId: null,
   ...over,
 });
 
@@ -163,5 +164,26 @@ describe("業務報告", () => {
   it("予定は一覧の上から 3 件。選んでいるタスクを先頭に、待ちと定型は入れない", () => {
     expect(reportPlan(all, null)).toBe("＜業務予定＞\n・B 社との契約書レビュー\n・社内 wiki\n・経費精算");
     expect(reportPlan(all, "y")).toBe("＜業務予定＞\n・経費精算\n・B 社との契約書レビュー\n・社内 wiki");
+  });
+});
+
+describe("projectTotals", () => {
+  it("プロジェクトごとに本数と時間を数え、またいだ 1 本はどちらにも数える", () => {
+    const data: ReviewData = {
+      sessions: [
+        // a (A社) を 10 分、b (なし) を 15 分
+        session("s1", { switches: [{ taskId: "b", at: at("01:10") }] }),
+        session("s2", { startedAt: at("02:00"), endedAt: at("02:25") }),
+        // 短い集中は数えない
+        session("s3", { kind: "short_focus", startedAt: at("03:00"), endedAt: at("03:10"), plannedMs: 600_000 }),
+      ],
+      tasks: [task("a", { projectId: "A" }), task("b")],
+      capturedInFocus: 0,
+    };
+    const totals = projectTotals(summarize(data, from, to), data);
+    expect(totals).toEqual([
+      { projectId: "A", pomodoros: 2, focusMs: 35 * 60_000 },
+      { projectId: null, pomodoros: 1, focusMs: 15 * 60_000 },
+    ]);
   });
 });

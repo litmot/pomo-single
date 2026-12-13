@@ -5,6 +5,7 @@ import {
   addDays,
   hm,
   mdw,
+  projectTotals,
   reportDone,
   reportPlan,
   startOfDay,
@@ -15,7 +16,7 @@ import {
   type Summary,
   type Touched,
 } from "../lib/review";
-import { AWAY_LABEL, formatDue, isUrgent, type AwayKind, type Task } from "../lib/types";
+import { AWAY_LABEL, formatDue, isUrgent, projectColor, type AwayKind, type Project, type Task } from "../lib/types";
 import "../styles/review.css";
 
 /** 振り返りから移れる先 */
@@ -38,6 +39,7 @@ export default function Review({
   onTab,
   onClose,
   tasks,
+  projects,
   routineCount,
   currentId,
   onGo,
@@ -48,6 +50,8 @@ export default function Review({
   onClose: () => void;
   /** 管理画面が持っているタスク (一時メモ・待ち・期限を数えるのに使う) */
   tasks: Task[];
+  /** プロジェクト (終えたものも含む)。振り返りでは終えたものも名前と色を出す */
+  projects: Project[];
   routineCount: number;
   currentId: string | null;
   onGo: (where: ReviewTarget) => void;
@@ -156,6 +160,8 @@ export default function Review({
       ) : tab === "day" ? (
         <DayView
           summary={summary}
+          data={data!}
+          projects={projects}
           dayStart={day}
           isToday={isToday}
           tasks={tasks}
@@ -168,6 +174,7 @@ export default function Review({
           data={data!}
           weekStart={week}
           tasks={tasks}
+          projects={projects}
           routineCount={routineCount}
           onGo={onGo}
         />
@@ -226,7 +233,7 @@ const STATE_LABEL: Record<Touched["state"], string> = {
   trashed: "削除",
 };
 
-function TouchedList({ touched, colorOf }: { touched: Touched[]; colorOf: (id: string) => string }) {
+function TouchedList({ touched, colorOf }: { touched: Touched[]; colorOf: (id: string | null) => string }) {
   if (touched.length === 0) return <div className="rv-empty">この日に実行したタスクはありません</div>;
   return (
     <div className="rv-list">
@@ -258,10 +265,68 @@ function useColors(touched: Touched[]) {
   }, [touched]);
 }
 
+/** タスクの色をプロジェクトの色にする。プロジェクトの付いていないタスクは灰色 */
+function useProjectColors(data: ReviewData, projects: Project[]) {
+  return useMemo(() => {
+    const byId = new Map(projects.map((p) => [p.id, p]));
+    const of = new Map(data.tasks.map((t) => [t.id, t.projectId ? byId.get(t.projectId) : undefined]));
+    return (id: string | null) => (id && of.get(id) ? projectColor(of.get(id)) : "#5a6373");
+  }, [data, projects]);
+}
+
+/** 振り返りの見え方の切り替え。この PC の画面の好みなので、設定ではなくここに覚える */
+function useStoredFlag(key: string, initial: boolean): [boolean, (v: boolean) => void] {
+  const [on, setOn] = useState(() => {
+    try {
+      const v = localStorage.getItem(key);
+      return v === null ? initial : v === "1";
+    } catch {
+      return initial;
+    }
+  });
+  const set = (v: boolean) => {
+    setOn(v);
+    try {
+      localStorage.setItem(key, v ? "1" : "0");
+    } catch {
+      /* 覚えられなくても、今の表示は切り替わる */
+    }
+  };
+  return [on, set];
+}
+
+/** プロジェクトごとのポモドーロと集中した時間 */
+function ProjectTotals({ summary, data, projects }: { summary: Summary; data: ReviewData; projects: Project[] }) {
+  const totals = projectTotals(summary, data);
+  const byId = new Map(projects.map((p) => [p.id, p]));
+  if (totals.length === 0) return <div className="rv-empty">集中の記録はありません</div>;
+  return (
+    <div className="rv-list">
+      {totals.map((t) => {
+        const p = t.projectId ? byId.get(t.projectId) : undefined;
+        return (
+          <div className="rv-li" key={t.projectId ?? "none"}>
+            <span className="rv-sw" style={{ background: p ? projectColor(p) : "#5a6373" }} />
+            <span className="rv-n" title={p?.name}>
+              {p ? p.name : "プロジェクトなし"}
+              {p?.closedAt ? <small className="rv-closed"> (終えた)</small> : null}
+            </span>
+            <span className="rv-m">
+              🍅 {t.pomodoros} ・ {hm(t.focusMs)}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /* ---------------- 日次 ---------------- */
 
 function DayView({
   summary,
+  data,
+  projects,
   dayStart,
   isToday,
   tasks,
@@ -269,13 +334,18 @@ function DayView({
   onGo,
 }: {
   summary: Summary;
+  data: ReviewData;
+  projects: Project[];
   dayStart: Date;
   isToday: boolean;
   tasks: Task[];
   currentId: string | null;
   onGo: (where: ReviewTarget) => void;
 }) {
-  const colorOf = useColors(summary.touched);
+  const taskColor = useColors(summary.touched);
+  const pjColor = useProjectColors(data, projects);
+  const [byProject, setByProject] = useStoredFlag("review-color-project", false);
+  const colorOf = byProject && projects.length > 0 ? pjColor : taskColor;
   const [showAway, toggleAway] = useShowAway();
   const focusCount = Object.values(summary.outcomes).reduce((a, b) => a + b, 0);
 
@@ -287,14 +357,29 @@ function DayView({
       <div className="rv-card">
         <h3 className="rv-h-row">
           <span>
-            1 日の流れ <small>集中した時間帯。色はタスクごと、斜線は短い集中</small>
+            1 日の流れ{" "}
+            <small>集中した時間帯。色は{colorOf === pjColor ? "プロジェクト" : "タスク"}ごと、斜線は短い集中</small>
           </span>
-          <label className="rv-toggle" title="会議と休憩の時間を、帯の下の細い段に出す">
-            <input type="checkbox" checked={showAway} onChange={(e) => toggleAway(e.target.checked)} />
-            会議・休憩も出す
-          </label>
+          <span className="rv-toggles">
+            {projects.length > 0 && (
+              <label className="rv-toggle" title="帯の色を、タスクごとではなくプロジェクトごとにする">
+                <input type="checkbox" checked={byProject} onChange={(e) => setByProject(e.target.checked)} />
+                プロジェクトで色分け
+              </label>
+            )}
+            <label className="rv-toggle" title="会議と休憩の時間を、帯の下の細い段に出す">
+              <input type="checkbox" checked={showAway} onChange={(e) => toggleAway(e.target.checked)} />
+              会議・休憩も出す
+            </label>
+          </span>
         </h3>
-        <Timeline summary={summary} dayStart={dayStart} colorOf={colorOf} showAway={showAway} />
+        <Timeline
+          summary={summary}
+          dayStart={dayStart}
+          colorOf={colorOf}
+          showAway={showAway}
+          projectLegend={colorOf === pjColor ? { data, projects } : undefined}
+        />
       </div>
 
       <div className="rv-grid">
@@ -303,6 +388,14 @@ function DayView({
             実行したタスク <small>{summary.touched.length} 件</small>
           </h3>
           <TouchedList touched={summary.touched} colorOf={colorOf} />
+          {projects.length > 0 && (
+            <>
+              <h3 className="rv-sub">
+                プロジェクトごと <small>ポモドーロと集中した時間</small>
+              </h3>
+              <ProjectTotals summary={summary} data={data} projects={projects} />
+            </>
+          )}
           {focusCount > 0 && (
             <>
               <h3 className="rv-sub">
@@ -379,11 +472,14 @@ function Timeline({
   dayStart,
   colorOf,
   showAway,
+  projectLegend,
 }: {
   summary: Summary;
   dayStart: Date;
   colorOf: (id: string | null) => string;
   showAway: boolean;
+  /** プロジェクトで色分けしているとき。凡例をタスクではなくプロジェクトで出す */
+  projectLegend?: { data: ReviewData; projects: Project[] };
 }) {
   const segs = summary.segments.filter((g) => !g.away);
   const aways = showAway ? summary.segments.filter((g) => g.away) : [];
@@ -481,12 +577,22 @@ function Timeline({
       </div>
       {(legend.length > 0 || awayLegend.length > 0) && (
         <div className="rv-legend">
-          {legend.map((t) => (
-            <span key={t.task.id}>
-              <i style={{ background: colorOf(t.task.id) }} />
-              {t.task.title}
-            </span>
-          ))}
+          {projectLegend
+            ? projectTotals(summary, projectLegend.data).map((t) => {
+                const p = projectLegend.projects.find((x) => x.id === t.projectId);
+                return (
+                  <span key={t.projectId ?? "none"}>
+                    <i style={{ background: p ? projectColor(p) : "#5a6373" }} />
+                    {p ? p.name : "プロジェクトなし"}
+                  </span>
+                );
+              })
+            : legend.map((t) => (
+                <span key={t.task.id}>
+                  <i style={{ background: colorOf(t.task.id) }} />
+                  {t.task.title}
+                </span>
+              ))}
           {segs.some((g) => g.short) && (
             <span>
               <i className="is-hatch" />
@@ -618,6 +724,7 @@ function WeekView({
   data,
   weekStart,
   tasks,
+  projects,
   routineCount,
   onGo,
 }: {
@@ -625,6 +732,7 @@ function WeekView({
   data: ReviewData;
   weekStart: Date;
   tasks: Task[];
+  projects: Project[];
   routineCount: number;
   onGo: (where: ReviewTarget) => void;
 }) {
@@ -654,9 +762,17 @@ function WeekView({
           ) : (
             <TouchedList touched={top} colorOf={colorOf} />
           )}
+          {projects.length > 0 && (
+            <>
+              <h3 className="rv-sub">
+                プロジェクトごと <small>ポモドーロと集中した時間</small>
+              </h3>
+              <ProjectTotals summary={summary} data={data} projects={projects} />
+            </>
+          )}
         </div>
         <div className="rv-card">
-          <Steps weekKey={ymd(weekStart)} tasks={tasks} routineCount={routineCount} onGo={onGo} />
+          <Steps weekKey={ymd(weekStart)} tasks={tasks} projects={projects} routineCount={routineCount} onGo={onGo} />
           <NoteBox kind="week" noteKey={ymd(weekStart)} placeholder="例: 水曜は会議で 3 本。来週は午前に予算資料を固める" />
         </div>
       </div>
@@ -722,11 +838,13 @@ function Bars({ days }: { days: { d: Date; pomodoros: number; interrupts: number
 function Steps({
   weekKey,
   tasks,
+  projects,
   routineCount,
   onGo,
 }: {
   weekKey: string;
   tasks: Task[];
+  projects: Project[];
   routineCount: number;
   onGo: (where: ReviewTarget) => void;
 }) {
@@ -773,6 +891,27 @@ function Steps({
     { id: "someday", title: "「いつか」を見直す", sub: "今週から動かすものは一覧に戻し、もうやらないものは削除する", status: `${someday} 件`, warn: false, go: "someday", goLabel: "いつかを開く" },
     { id: "routines", title: "定型タスクを見直す", sub: "不要なものを削除し、周期を調整する", status: `${routineCount} 件`, warn: false, go: "routines", goLabel: "定型タスクを開く" },
   ];
+  // 残りのタスクが無いのに終えていないプロジェクト。閉じ忘れを拾う
+  const openProjects = projects.filter((p) => !p.closedAt);
+  if (openProjects.length > 0) {
+    const idle = openProjects.filter(
+      (p) =>
+        !tasks.some(
+          (t) => t.projectId === p.id && ["todo", "doing", "waiting", "someday"].includes(t.status),
+        ),
+    );
+    steps.push({
+      id: "projects",
+      title: "終えてよさそうなプロジェクトを閉じる",
+      sub: idle.length
+        ? `残りのタスクがない: ${idle.map((p) => p.name).join("、")}。絞り込みのボタンを右クリックして「このプロジェクトを終える」`
+        : "残りのタスクがないプロジェクトはありません",
+      status: `${idle.length} 件`,
+      warn: idle.length > 0,
+      go: "list",
+      goLabel: "一覧を開く",
+    });
+  }
 
   return (
     <>

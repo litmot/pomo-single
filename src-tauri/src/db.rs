@@ -47,6 +47,8 @@ pub struct Task {
     /// 朝の整理などで「残す」「今日やる」と決めた日時。動いていない
     /// タスクとして何度も出てこないように、ここから数え直す
     pub touched_at: Option<String>,
+    /// 属するプロジェクト。サブタスクは親と同じものを持つ (親に合わせて書く)
+    pub project_id: Option<String>,
     /// 最後に集中で手を付けた日時 (記録から求める。保存はしない)
     pub last_worked_at: Option<String>,
 }
@@ -147,6 +149,51 @@ pub struct RoutinePatch {
     pub period_days: Option<String>,
 }
 
+/// プロジェクト。タスクに付ける名札で、タスクとは別に持つ。
+///
+/// 親タスクでまとめると、プロジェクトが終わるまで親が一覧に居座る。
+/// 名札にしておけば、タスクは普通に完了して消え、プロジェクトは
+/// 終えるときに閉じるだけで済む。閉じても消さない。振り返りで
+/// 名前と色を出すため
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    /// 画面の色の名前 (red / orange / …)。色そのものは画面側が持つ
+    pub color: String,
+    pub note: Option<String>,
+    pub sort_order: f64,
+    /// 終えた日時。終えたものは選ぶ一覧と絞り込みに出さない
+    pub closed_at: Option<String>,
+    pub created_at: String,
+}
+
+impl Project {
+    fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Project {
+            id: row.get("id")?,
+            name: row.get("name")?,
+            color: row.get("color")?,
+            note: row.get("note")?,
+            sort_order: row.get("sort_order")?,
+            closed_at: row.get("closed_at")?,
+            created_at: row.get("created_at")?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectPatch {
+    pub name: Option<String>,
+    pub color: Option<String>,
+    pub note: Option<String>,
+}
+
+/// プロジェクトの色。新しく作るときは、終えていないものが使っていない色から順に選ぶ
+pub const PROJECT_COLORS: [&str; 8] = ["blue", "green", "orange", "purple", "teal", "red", "yellow", "pink"];
+
 impl Task {
     fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
         Ok(Task {
@@ -169,6 +216,7 @@ impl Task {
             routine_id: row.get("routine_id")?,
             hide_done_subs: row.get::<_, Option<i64>>("hide_done_subs")?.unwrap_or(0) != 0,
             touched_at: row.get("touched_at")?,
+            project_id: row.get("project_id")?,
             // 一覧を取るときだけ付けて読む列。他の取り方では無いので、無ければ空
             last_worked_at: {
                 let a: Option<String> = row.get("last_session_at").ok().flatten();
@@ -648,6 +696,27 @@ impl Db {
             )
             .map_err(map_err)?;
         }
+
+        if version < 9 {
+            // プロジェクト。タスクに付ける名札で、プロジェクトの名前の親タスクの代わり
+            conn.execute_batch(
+                r#"
+                CREATE TABLE IF NOT EXISTS project (
+                    id          TEXT PRIMARY KEY,
+                    name        TEXT NOT NULL,
+                    color       TEXT NOT NULL,
+                    note        TEXT,
+                    sort_order  REAL NOT NULL,
+                    closed_at   TEXT,
+                    created_at  TEXT NOT NULL
+                );
+                ALTER TABLE task ADD COLUMN project_id TEXT;
+                CREATE INDEX IF NOT EXISTS idx_task_project ON task(project_id);
+                PRAGMA user_version = 9;
+                "#,
+            )
+            .map_err(map_err)?;
+        }
         Ok(())
     }
 
@@ -715,10 +784,31 @@ impl Db {
         parent_id: Option<&str>,
         at_top: bool,
     ) -> Result<Task> {
+        self.create_task_in(title, status, parent_id, at_top, None)
+    }
+
+    /// プロジェクトを付けて足す版。サブタスクは `project_id` に関わらず
+    /// 親のプロジェクトに入る
+    pub fn create_task_in(
+        &self,
+        title: &str,
+        status: &str,
+        parent_id: Option<&str>,
+        at_top: bool,
+        project_id: Option<&str>,
+    ) -> Result<Task> {
         let id = uuid::Uuid::new_v4().to_string();
         let now = now_iso();
         {
             let conn = self.0.lock().map_err(map_err)?;
+            let project: Option<String> = match parent_id {
+                Some(p) => conn
+                    .query_row("SELECT project_id FROM task WHERE id = ?", [p], |r| r.get(0))
+                    .optional()
+                    .map_err(map_err)?
+                    .flatten(),
+                None => project_id.map(str::to_string),
+            };
             // 並べ替えは間の値を書き込めるよう REAL で持つ
             let sql = if at_top {
                 "SELECT COALESCE(MIN(sort_order), 0) - 1024 FROM task"
@@ -727,9 +817,9 @@ impl Db {
             };
             let next: f64 = conn.query_row(sql, [], |r| r.get(0)).map_err(map_err)?;
             conn.execute(
-                "INSERT INTO task (id, title, status, parent_id, sort_order, actual_pomodoros, created_at)
-                 VALUES (?, ?, ?, ?, ?, 0, ?)",
-                params![id, title, status, parent_id, next, now],
+                "INSERT INTO task (id, title, status, parent_id, sort_order, actual_pomodoros, created_at, project_id)
+                 VALUES (?, ?, ?, ?, ?, 0, ?, ?)",
+                params![id, title, status, parent_id, next, now, project],
             )
             .map_err(map_err)?;
         }
@@ -996,6 +1086,181 @@ impl Db {
     }
 
     /// ゴミ箱を空にする。終了時と起動時に呼ぶ。
+    /* ---------------- projects ---------------- */
+
+    /// 終えたものも含めて全部。並びは作った順 (並べ替えた順)
+    pub fn list_projects(&self) -> Result<Vec<Project>> {
+        let conn = self.0.lock().map_err(map_err)?;
+        let mut stmt = conn
+            .prepare("SELECT * FROM project ORDER BY sort_order, created_at")
+            .map_err(map_err)?;
+        let rows = stmt.query_map([], Project::from_row).map_err(map_err)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(map_err)
+    }
+
+    pub fn get_project(&self, id: &str) -> Result<Option<Project>> {
+        let conn = self.0.lock().map_err(map_err)?;
+        conn.query_row("SELECT * FROM project WHERE id = ?", [id], Project::from_row)
+            .optional()
+            .map_err(map_err)
+    }
+
+    /// 終えていないプロジェクトがまだ使っていない色。全部使っていれば、数で回す
+    fn free_color(conn: &Connection) -> Result<String> {
+        let mut stmt = conn
+            .prepare("SELECT color FROM project WHERE closed_at IS NULL")
+            .map_err(map_err)?;
+        let used: Vec<String> = stmt
+            .query_map([], |r| r.get(0))
+            .map_err(map_err)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(map_err)?;
+        let free = PROJECT_COLORS.iter().find(|c| !used.iter().any(|u| u == *c));
+        Ok(free
+            .copied()
+            .unwrap_or(PROJECT_COLORS[used.len() % PROJECT_COLORS.len()])
+            .to_string())
+    }
+
+    pub fn create_project(&self, name: &str) -> Result<Project> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("プロジェクトの名前が空です".into());
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        {
+            let conn = self.0.lock().map_err(map_err)?;
+            let color = Self::free_color(&conn)?;
+            let next: f64 = conn
+                .query_row("SELECT COALESCE(MAX(sort_order), 0) + 1024 FROM project", [], |r| r.get(0))
+                .map_err(map_err)?;
+            conn.execute(
+                "INSERT INTO project (id, name, color, sort_order, created_at) VALUES (?, ?, ?, ?, ?)",
+                params![id, name, color, next, now_iso()],
+            )
+            .map_err(map_err)?;
+        }
+        self.get_project(&id)?.ok_or_else(|| "project not found".to_string())
+    }
+
+    pub fn update_project(&self, id: &str, patch: &ProjectPatch) -> Result<Project> {
+        {
+            let conn = self.0.lock().map_err(map_err)?;
+            if let Some(name) = patch.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+                conn.execute("UPDATE project SET name = ? WHERE id = ?", params![name, id])
+                    .map_err(map_err)?;
+            }
+            if let Some(color) = &patch.color {
+                conn.execute("UPDATE project SET color = ? WHERE id = ?", params![color, id])
+                    .map_err(map_err)?;
+            }
+            if let Some(note) = &patch.note {
+                let note = Some(note.as_str()).filter(|n| !n.is_empty());
+                conn.execute("UPDATE project SET note = ? WHERE id = ?", params![note, id])
+                    .map_err(map_err)?;
+            }
+        }
+        self.get_project(id)?.ok_or_else(|| "project not found".to_string())
+    }
+
+    /// 終える (`closed` = true) / 戻す。タスクの扱いは画面側で先に済ませる
+    pub fn set_project_closed(&self, id: &str, closed: bool) -> Result<Project> {
+        {
+            let conn = self.0.lock().map_err(map_err)?;
+            let at = if closed { Some(now_iso()) } else { None };
+            conn.execute("UPDATE project SET closed_at = ? WHERE id = ?", params![at, id])
+                .map_err(map_err)?;
+        }
+        self.get_project(id)?.ok_or_else(|| "project not found".to_string())
+    }
+
+    /// 消す。付いているタスクが 1 件でもあれば消さない (作り間違いを消すためのもの。
+    /// 使ったものは「終える」で閉じる)
+    pub fn delete_project(&self, id: &str) -> Result<()> {
+        let conn = self.0.lock().map_err(map_err)?;
+        let used: i64 = conn
+            .query_row("SELECT COUNT(*) FROM task WHERE project_id = ?", [id], |r| r.get(0))
+            .map_err(map_err)?;
+        if used > 0 {
+            return Err("タスクが付いているプロジェクトは消せません".into());
+        }
+        conn.execute("DELETE FROM project WHERE id = ?", [id]).map_err(map_err)?;
+        Ok(())
+    }
+
+    /// タスクのプロジェクトを付け替える。子も一緒に変わる (子は親に合わせる)
+    pub fn set_task_project(&self, id: &str, project_id: Option<&str>) -> Result<Task> {
+        {
+            let conn = self.0.lock().map_err(map_err)?;
+            conn.execute(
+                "UPDATE task SET project_id = ?1 WHERE id = ?2 OR parent_id = ?2",
+                params![project_id, id],
+            )
+            .map_err(map_err)?;
+        }
+        self.get_task(id)?.ok_or_else(|| "task not found".to_string())
+    }
+
+    /// プロジェクトの名前の親タスクを、プロジェクトに変える。
+    ///
+    /// 親の名前とメモでプロジェクトを作り、子をそのプロジェクトのタスクとして
+    /// 親のいた位置に並べる (順は保つ)。親は一覧から外すが消さない。
+    /// 親で集中した記録は、振り返りでこのプロジェクトの分として数える
+    pub fn convert_to_project(&self, id: &str) -> Result<Project> {
+        let task = self.get_task(id)?.ok_or_else(|| "task not found".to_string())?;
+        if task.parent_id.is_some() {
+            return Err("サブタスクはプロジェクトにできません".into());
+        }
+        let project = self.create_project(if task.title.trim().is_empty() { "(名前なし)" } else { &task.title })?;
+        if let Some(note) = task.note.as_deref().filter(|n| !n.trim().is_empty()) {
+            self.update_project(&project.id, &ProjectPatch { note: Some(note.to_string()), ..Default::default() })?;
+        }
+        let mut conn = self.0.lock().map_err(map_err)?;
+        let tx = conn.transaction().map_err(map_err)?;
+        let ids = |sql: &str, arg: &str| -> Result<Vec<String>> {
+            let mut stmt = tx.prepare(sql).map_err(map_err)?;
+            let rows = stmt.query_map([arg], |r| r.get::<_, String>(0)).map_err(map_err)?;
+            rows.collect::<rusqlite::Result<Vec<_>>>().map_err(map_err)
+        };
+        let subs = ids("SELECT id FROM task WHERE parent_id = ? ORDER BY sort_order, created_at", id)?;
+        let tops = ids(
+            "SELECT id FROM task WHERE parent_id IS NULL AND id != ? ORDER BY sort_order, created_at",
+            id,
+        )?;
+        // 親のいた位置に子を差し込んで、最上位の並びを振り直す
+        let before: Vec<String> = ids(
+            "SELECT id FROM task WHERE parent_id IS NULL AND id != ?1
+               AND (sort_order < (SELECT sort_order FROM task WHERE id = ?1))",
+            id,
+        )?;
+        let at = tops.iter().filter(|t| before.contains(t)).count();
+        let mut order = tops.clone();
+        for (i, s) in subs.iter().enumerate() {
+            order.insert(at + i, s.clone());
+        }
+        for (i, t) in order.iter().enumerate() {
+            tx.execute(
+                "UPDATE task SET sort_order = ? WHERE id = ?",
+                params![(i as f64 + 1.0) * 1024.0, t],
+            )
+            .map_err(map_err)?;
+        }
+        tx.execute(
+            "UPDATE task SET parent_id = NULL, project_id = ?1 WHERE parent_id = ?2",
+            params![project.id, id],
+        )
+        .map_err(map_err)?;
+        tx.execute(
+            "UPDATE task SET status = 'archived', project_id = ?1 WHERE id = ?2",
+            params![project.id, id],
+        )
+        .map_err(map_err)?;
+        tx.commit().map_err(map_err)?;
+        drop(conn);
+        // メモを書き足した後の形で返す
+        self.get_project(&project.id)?.ok_or_else(|| "project not found".to_string())
+    }
+
     /* ---------------- routines ---------------- */
 
     pub fn list_routines(&self) -> Result<Vec<Routine>> {
@@ -1239,6 +1504,15 @@ impl Db {
             params![parent_id, id],
         )
         .map_err(map_err)?;
+        // サブタスクになったら親のプロジェクトに入る。親から外れたときは
+        // そのまま持って出る (同じプロジェクトのタスクとして残る)
+        if let Some(p) = parent_id {
+            tx.execute(
+                "UPDATE task SET project_id = (SELECT project_id FROM task WHERE id = ?1) WHERE id = ?2",
+                params![p, id],
+            )
+            .map_err(map_err)?;
+        }
 
         // 移動先の兄弟を、動かすもの以外だけ順に取る
         let mut order: Vec<String> = {
@@ -1726,6 +2000,67 @@ mod tests {
     fn temp_db() -> Db {
         let path = std::env::temp_dir().join(format!("pomo-test-{}.db", uuid::Uuid::new_v4()));
         Db::open(&path).expect("open temp db")
+    }
+
+    #[test]
+    fn projects_take_free_colors_and_subtasks_follow_the_parent() {
+        let db = temp_db();
+        let a = db.create_project("A社").unwrap();
+        let b = db.create_project("B社").unwrap();
+        assert_ne!(a.color, b.color);
+
+        let p = db.create_task_in("見積もり", "todo", None, false, Some(&a.id)).unwrap();
+        assert_eq!(p.project_id.as_deref(), Some(a.id.as_str()));
+        // サブタスクは渡したものではなく親のプロジェクトに入る
+        let s = db.create_task_in("単価を調べる", "todo", Some(&p.id), false, Some(&b.id)).unwrap();
+        assert_eq!(s.project_id.as_deref(), Some(a.id.as_str()));
+
+        // 親を付け替えると子も変わる
+        db.set_task_project(&p.id, Some(&b.id)).unwrap();
+        assert_eq!(db.get_task(&s.id).unwrap().unwrap().project_id.as_deref(), Some(b.id.as_str()));
+
+        // よそのタスクを子にすると、親のプロジェクトに入る
+        let x = db.create_task("問合せ", "todo", None).unwrap();
+        db.move_task(&x.id, Some(&p.id), None).unwrap();
+        assert_eq!(db.get_task(&x.id).unwrap().unwrap().project_id.as_deref(), Some(b.id.as_str()));
+        // 親から外しても持って出る
+        db.move_task(&x.id, None, None).unwrap();
+        assert_eq!(db.get_task(&x.id).unwrap().unwrap().project_id.as_deref(), Some(b.id.as_str()));
+
+        // 使っているものは消せない。使っていないものは消せる
+        assert!(db.delete_project(&b.id).is_err());
+        db.delete_project(&a.id).unwrap();
+        assert!(db.get_project(&a.id).unwrap().is_none());
+    }
+
+    #[test]
+    fn converting_a_parent_lines_its_subtasks_up_where_it_was() {
+        let db = temp_db();
+        let first = db.create_task("最初", "todo", None).unwrap();
+        let parent = db.create_task("C社案件", "todo", None).unwrap();
+        db.update_task(&parent.id, &TaskPatch { note: Some(Some("担当: 山田".into())), ..Default::default() })
+            .unwrap();
+        let s1 = db.create_task("要件を聞く", "todo", Some(&parent.id)).unwrap();
+        let s2 = db.create_task("見積もり", "todo", Some(&parent.id)).unwrap();
+        let last = db.create_task("最後", "todo", None).unwrap();
+
+        let project = db.convert_to_project(&parent.id).unwrap();
+        assert_eq!(project.name, "C社案件");
+        assert_eq!(project.note.as_deref(), Some("担当: 山田"));
+
+        let open = db.list_tasks(None).unwrap();
+        let names: Vec<&str> = open.iter().map(|t| t.title.as_str()).collect();
+        assert_eq!(names, vec!["最初", "要件を聞く", "見積もり", "最後"]);
+        for id in [&s1.id, &s2.id] {
+            let t = db.get_task(id).unwrap().unwrap();
+            assert_eq!(t.parent_id, None);
+            assert_eq!(t.project_id.as_deref(), Some(project.id.as_str()));
+        }
+        // 親は一覧から外れるが、記録のために残る
+        let p = db.get_task(&parent.id).unwrap().unwrap();
+        assert_eq!(p.status, "archived");
+        assert_eq!(p.project_id.as_deref(), Some(project.id.as_str()));
+        let _ = (first, last);
     }
 
     fn ymd(y: i32, m: u32, d: u32) -> chrono::NaiveDate {

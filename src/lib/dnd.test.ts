@@ -24,6 +24,7 @@ function task(id: string, parentId: string | null = null): Task {
     hideDoneSubs: false,
     touchedAt: null,
     lastWorkedAt: null,
+    projectId: null,
   };
 }
 

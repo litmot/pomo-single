@@ -177,3 +177,5 @@
 .rv-card h3.rv-h-row { justify-content: space-between; }
 .rv-toggle { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 400; color: var(--text-dim); cursor: pointer; }
 .rv-toggle input { margin: 0; }
+.rv-closed { color: var(--text-faint); font-size: 10.5px; }
+.rv-toggles { display: inline-flex; align-items: center; gap: 16px; }

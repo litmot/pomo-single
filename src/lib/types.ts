@@ -41,7 +41,41 @@ export interface Task {
   touchedAt: string | null;
   /** 最後に集中で手を付けた日時 (一覧を取るときだけ付く) */
   lastWorkedAt: string | null;
+  /** 属するプロジェクト。サブタスクは親と同じものを持つ */
+  projectId: string | null;
 }
+
+/**
+ * プロジェクト。タスクに付ける名札で、タスクとは別に持つ。タスクが完了
+ * しても消えず、プロジェクトを終えるときに閉じる。閉じても振り返りでは
+ * 名前と色が残る
+ */
+export interface Project {
+  id: string;
+  name: string;
+  /** 色の名前。実際の色は PROJECT_COLORS で引く */
+  color: string;
+  note: string | null;
+  sortOrder: number;
+  /** 終えた日時。終えたものは選ぶ一覧と絞り込みに出さない */
+  closedAt: string | null;
+  createdAt: string;
+}
+
+/** プロジェクトの色。暗い地の上で見分けられ、タイマーの橙・緑とぶつからない明るさ */
+export const PROJECT_COLORS: Record<string, string> = {
+  blue: "#6c9fe6",
+  green: "#86c06c",
+  orange: "#e8875a",
+  purple: "#a98ce6",
+  teal: "#4fbcc8",
+  red: "#e46a74",
+  yellow: "#d9c45c",
+  pink: "#e283bd",
+};
+
+export const projectColor = (p: Pick<Project, "color"> | null | undefined) =>
+  (p && PROJECT_COLORS[p.color]) ?? "#8a8f98";
 
 export type RoutinePeriod = "none" | "daily" | "weekly" | "monthly";
 
