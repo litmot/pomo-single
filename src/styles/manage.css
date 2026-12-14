@@ -360,7 +360,14 @@
 .tk-row.is-done .tk-title { color: var(--text-faint); text-decoration: line-through; }
 .tk-tomato { font-size: 10px; color: var(--text-faint); flex: none; }
 /* 重要の印。付けたことを思い出せればよいので、🍅 と同じ大きさで淡く */
-.tk-star { font-size: 10px; color: var(--accent-focus); opacity: 0.75; flex: none; }
+/* 重要の印。名前の前に置き、プロジェクトの色の帯より目立たせる */
+.tk-star {
+  flex: none;
+  margin-right: -3px;
+  font-size: 13px;
+  line-height: var(--row-line);
+  color: var(--accent-focus);
+}
 
 /* 上段 = ステータスを変えるもの、下段 = 情報を足すもの。
    行の上に重ねる。押すまで見えないものに 54px の席を確保し続けると、
@@ -1452,10 +1459,11 @@ kbd {
   left: 0;
   top: 5px;
   bottom: 5px;
-  width: 3px;
+  width: 2px;
   border-radius: 0 2px 2px 0;
   background: var(--pj);
-  opacity: 0.9;
+  /* 重要の ★ より目立たないよう、細く薄く */
+  opacity: 0.5;
 }
 /* 動いていない印は、色の帯と重ならないよう少し右へ */
 .tk-row.has-project .tk-stale { left: 6px; }

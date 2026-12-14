@@ -2981,6 +2981,8 @@ function InlineArea({
 
 /** 手掛かり同士の間隔。CSS の gap と合わせる */
 const SIDE_GAP = 8;
+/** 名前の前の ★ と名前の間 (tk-line の gap 8px から .tk-star の margin -3px を引いた分) */
+const LEAD_GAP = 5;
 /** ボタンの右端の寄せ。CSS の right と合わせる */
 const BUTTONS_RIGHT = 8;
 /** 期限の「 まで」の幅。2 文字固定なので測らない */
@@ -3076,12 +3078,12 @@ function TaskRow({
   const noteTextRef = useRef<HTMLSpanElement>(null);
   const hasDue = Boolean(task.due);
   const hasTomato = !isSub && task.actualPomodoros > 0;
-  /** 重要の印。表で付け外しする。一覧では 🍅 の左に小さく出すだけ */
+  /** 重要の印。名前の前に置き、プロジェクトの色の帯より目立たせる */
   const hasStar = task.importance === 1;
   const hasNote = Boolean(task.note) && !noteOpen;
   // 編集中も手掛かりは出したまま。消すと名前の欄が広がって折り返しが
   // 変わり、行の高さが動く
-  const hasSide = hasDue || hasTomato || hasNote || hasStar;
+  const hasSide = hasDue || hasTomato || hasNote;
 
   /**
    * 行の中の寸法を実測して、名前の幅の上限と、手掛かりの段数を決める。
@@ -3118,7 +3120,8 @@ function TaskRow({
       const buttonsW = actions.offsetWidth + BUTTONS_RIGHT;
       const dueDateW = dueRef.current?.offsetWidth ?? 0;
       const tomato = tomatoRef.current?.offsetWidth ?? 0;
-      const star = starRef.current?.offsetWidth ?? 0;
+      // 名前の前の ★ と、名前との間隔 (tk-line の gap)
+      const lead = hasStar ? (starRef.current?.offsetWidth ?? 0) + LEAD_GAP : 0;
       const noteW = noteTextRef.current
         ? noteTextRef.current.scrollWidth + NOTE_ICON_WIDTH
         : 0;
@@ -3126,19 +3129,18 @@ function TaskRow({
       // 手掛かりの最小の形。2 段のどちらか広い方
       const sideMin = Math.max(
         hasDue ? dueDateW + MADE_WIDTH : 0,
-        (hasStar ? star + SIDE_GAP : 0) +
-          (hasTomato ? tomato : 0) +
+        (hasTomato ? tomato : 0) +
           (hasTomato && hasNote ? SIDE_GAP : 0) +
           (hasNote ? 17 : 0),
       );
       const reserve = buttonsW + SIDE_GAP + (hasSide ? sideMin + SIDE_GAP : 0);
-      setTitleMax(Math.max(80, lineW - reserve));
+      setTitleMax(Math.max(80, lineW - lead - reserve));
       setButtonsWidth(buttonsW);
 
       const titleW = title.getBoundingClientRect().width;
-      setAvail(lineW - titleW - SIDE_GAP - buttonsW);
+      setAvail(lineW - lead - titleW - SIDE_GAP - buttonsW);
       setDueFull(hasDue ? dueDateW + MADE_WIDTH : 0);
-      setTomatoW(tomato + (hasStar ? star + SIDE_GAP : 0));
+      setTomatoW(tomato);
       setNoteNatural(noteW);
     };
 
@@ -3165,9 +3167,9 @@ function TaskRow({
   // ボタンを出している間はアイコンに縮んでよく、文字は入るなら出す程度
   const oneLineNeed =
     dueFull +
-    (hasTomato || hasStar ? tomatoW : 0) +
+    (hasTomato ? tomatoW : 0) +
     (hasNote ? Math.min(noteNatural, 17) : 0) +
-    SIDE_GAP * Math.max(0, [hasDue, hasTomato || hasStar, hasNote].filter(Boolean).length - 1);
+    SIDE_GAP * Math.max(0, [hasDue, hasTomato, hasNote].filter(Boolean).length - 1);
   const oneLine = avail >= oneLineNeed;
   const cls = [
     "tk-row",
@@ -3298,6 +3300,12 @@ function TaskRow({
             1 件あたり 17px を常に使うことになり、スクロールせずに見渡せる
             件数がそのぶん減る */}
         <div className={`tk-line${hasSide ? " has-side" : ""}`} ref={lineRef}>
+          {/* 重要の印は名前の前。左から読み始める位置にあるので、色の帯より先に目に入る */}
+          {hasStar && (
+            <span className="tk-star" ref={starRef} title="重要">
+              ★
+            </span>
+          )}
           {titleEditing ? (
             <InlineInput
               className="tk-title-input"
@@ -3351,15 +3359,8 @@ function TaskRow({
                   <b ref={dueRef}>{formatDue(task.due)}</b> まで
                 </span>
               )}
-              {(hasTomato || hasNote || hasStar) && (
+              {(hasTomato || hasNote) && (
                 <div className="tk-side-rest">
-                  {/* 重要の印。表で付けたものを一覧でも思い出せるように、
-                      🍅 の左に小さく添える */}
-                  {hasStar && (
-                    <span className="tk-star" ref={starRef} title="重要">
-                      ★
-                    </span>
-                  )}
                   {hasTomato && (
                     <span className="tk-tomato" ref={tomatoRef}>
                       🍅 {task.actualPomodoros}
