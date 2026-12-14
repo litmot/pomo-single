@@ -63,7 +63,7 @@ export function ProjectBar({
   panelOpen: boolean;
 }) {
   const [adding, setAdding] = useState(false);
-  // 件数は、手を付けられる親タスクの数 (待ちも含む)。完了・いつかは数えない
+  // 件数は、手を付けられる親タスクの数 (待ちも含む)。完了・保留は数えない
   const counts = useMemo(() => {
     const m = new Map<string, number>();
     for (const t of tasks) {

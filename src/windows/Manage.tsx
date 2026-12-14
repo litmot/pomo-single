@@ -223,7 +223,7 @@ export default function Manage() {
   const [trashOpen, setTrashOpen] = useState(false);
   const [doneOpen, setDoneOpen] = useState(false);
   const [waitingOpen, setWaitingOpen] = useState(false);
-  /** 「いつか」の引き出しを開いているか */
+  /** 「保留」の引き出しを開いているか */
   const [somedayOpen, setSomedayOpen] = useState(false);
   /**
    * 一時メモの欄の幅 (px)。境目をつかんで変えたときだけ持つ。一時的に
@@ -233,7 +233,7 @@ export default function Manage() {
   /** 並べ替えでつかんでいる定型と、落とし先 (その行の上か下か) */
   const [rtDragging, setRtDragging] = useState<string | null>(null);
   const [rtDrop, setRtDrop] = useState<{ id: string; after: boolean } | null>(null);
-  /** 引き出し (待ち・いつか・完了・定型) の中身の高さ (px)。これも覚えない */
+  /** 引き出し (待ち・保留・完了・定型) の中身の高さ (px)。これも覚えない */
   const [drawerHeights, setDrawerHeights] = useState<Record<string, number>>({});
   const bodyRef = useRef<HTMLDivElement>(null);
   /** 朝の整理を開いているか (振り返りと同じく、中身と入れ替わる) */
@@ -663,7 +663,7 @@ export default function Manage() {
   };
 
   /**
-   * 「いつか」へ回す / 一覧に戻す。いつかへ回したものは普段の一覧から外れ、
+   * 保留にする / 一覧に戻す。保留にしたものは普段の一覧から外れ、
    * 週の振り返りで見直す。選んでいたなら選択も外す
    */
   const setSomeday = async (t: Task, on: boolean) => {
@@ -674,7 +674,7 @@ export default function Manage() {
     // 戻したものは、また動いていない日数を数え直す
     if (!on) await ipc.touchTask(t.id);
     record(
-      on ? "いつかへ移動" : "一覧に戻す",
+      on ? "保留にする" : "一覧に戻す",
       () => ipc.setTaskStatus(t.id, was),
       () => ipc.setTaskStatus(t.id, next),
     );
@@ -733,7 +733,7 @@ export default function Manage() {
 
   /**
    * プロジェクトを終える。残っているタスク (完了していない親) があれば、
-   * 先に扱いを決める: プロジェクトを外して一覧に残す / いつかへ回す /
+   * 先に扱いを決める: プロジェクトを外して一覧に残す / 保留にする /
    * まとめてゴミ箱へ。終えたプロジェクトは選ぶ一覧と絞り込みから消えるが、
    * 振り返りでは名前と色が残り、設定から戻せる
    */
@@ -786,7 +786,7 @@ export default function Manage() {
       const n = rest.length;
       return [
         { id: "unassign", label: `残り ${n} 件は紐付けを解除して一覧に残す`, run: () => void closeProject(p, "unassign") },
-        { id: "someday", label: `残り ${n} 件をいつかへ移動`, run: () => void closeProject(p, "someday") },
+        { id: "someday", label: `残り ${n} 件を保留にする`, run: () => void closeProject(p, "someday") },
         {
           id: "trash",
           label: `残り ${n} 件をゴミ箱へ移動`,
@@ -1539,7 +1539,7 @@ export default function Manage() {
           ? { id: "someday", label: "一覧に戻す", run: () => void setSomeday(t, false) }
           : {
               id: "someday",
-              label: "いつかへ移動",
+              label: "保留にする",
               run: () => {
                 if (from === "list") moveOnFrom(t);
                 void setSomeday(t, true);
@@ -2120,7 +2120,7 @@ export default function Manage() {
           {tree.someday.length > 0 && (
             <div className="mg-drawer">
               <button className="mg-drawer-toggle" onClick={() => setSomedayOpen((v) => !v)}>
-                いつか {tree.someday.length} 件 {somedayOpen ? "▾" : "▸"}
+                保留 {tree.someday.length} 件 {somedayOpen ? "▾" : "▸"}
               </button>
               {somedayOpen && drawerGrip("someday")}
               {somedayOpen && (
@@ -3615,7 +3615,7 @@ const TASK_KEY_ACTIONS: { id: string; label: string }[] = [
   { id: "important", label: "重要" },
   { id: "project", label: "プロジェクト" },
   { id: "sub", label: "サブタスクを追加" },
-  { id: "someday", label: "いつかへ移動 / 一覧に戻す" },
+  { id: "someday", label: "保留にする / 一覧に戻す" },
   { id: "demote", label: "一時メモに戻す" },
   { id: "delete", label: "削除" },
 ];

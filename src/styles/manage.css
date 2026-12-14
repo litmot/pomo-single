@@ -1357,7 +1357,7 @@ kbd {
 }
 .tk-row:hover .tk-stale { opacity: 0; }
 
-/* 「いつか」の行は、待ちと同じく一段控えめに */
+/* 「保留」の行は、待ちと同じく一段控えめに */
 .tk-row.is-someday .tk-title { color: var(--text-faint); }
 
 .mg-field-unit { font-size: 12px; color: var(--text-faint); }

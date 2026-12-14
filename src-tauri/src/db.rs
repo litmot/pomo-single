@@ -2573,8 +2573,8 @@ mod tests {
         assert!(listed.iter().any(|t| t.id == parent.id && t.status == "someday"));
 
         let next = db.next_candidates(&other.id, None, 10).unwrap();
-        assert!(!next.iter().any(|t| t.id == parent.id), "いつかのタスクは候補に出ない");
-        assert!(!next.iter().any(|t| t.id == sub.id), "いつかのタスクのサブタスクも出ない");
+        assert!(!next.iter().any(|t| t.id == parent.id), "保留のタスクは候補に出ない");
+        assert!(!next.iter().any(|t| t.id == sub.id), "保留のタスクのサブタスクも出ない");
     }
 
     #[test]

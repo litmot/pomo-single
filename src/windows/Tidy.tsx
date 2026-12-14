@@ -25,7 +25,7 @@ const ACTIONS: { id: string; label: string; hint: string }[] = [
   { id: "due", label: "日付を設定", hint: "やる日 (期限) を設定" },
   { id: "split", label: "分解", hint: "最初の一歩をサブタスクにする" },
   { id: "wait", label: "待ちにする", hint: "相手の動きを待っている" },
-  { id: "someday", label: "いつかへ", hint: "一覧から外す。週の振り返りで見直す" },
+  { id: "someday", label: "保留", hint: "一覧から除外する。週の振り返りで見直す" },
   { id: "trash", label: "削除", hint: "削除 (Ctrl+Z で元に戻せる)" },
   { id: "keep", label: "このまま残す", hint: "今のままでよい。しばらく表示しない" },
 ];
@@ -95,7 +95,7 @@ export default function Tidy({
           await ipc.setCurrentTask(null);
         }
         await ipc.setTaskStatus(t.id, "someday");
-        record("いつかへ", () => ipc.setTaskStatus(t.id, t.status), () => ipc.setTaskStatus(t.id, "someday"));
+        record("保留にする", () => ipc.setTaskStatus(t.id, t.status), () => ipc.setTaskStatus(t.id, "someday"));
         return next();
       case "trash":
         await ipc.trashTask(t.id);

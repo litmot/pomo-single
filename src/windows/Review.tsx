@@ -888,7 +888,7 @@ function Steps({
     { id: "waiting", title: "待ちのタスクを見直す", sub: "催促が必要か、待ちを解除するかを決める", status: waitingDue ? `要確認 ${waitingDue} 件` : `${waiting.length} 件`, warn: waitingDue > 0, go: "waiting", goLabel: "待ちを開く" },
     { id: "due", title: "2 週間以内の期限を確認する", sub: `${mdw(addDays(new Date(), 14))} までに期限があるタスク`, status: `${dueIn14} 件`, warn: false, go: "list", goLabel: "一覧を開く" },
     { id: "matrix", title: "来週やるタスクを決める", sub: "マトリクスの「Ⅱ 重要だが緊急でない」から選ぶ", status: `Ⅱ に ${q2} 件`, warn: false, go: "matrix", goLabel: "マトリクスを開く" },
-    { id: "someday", title: "「いつか」を見直す", sub: "今週から動かすものは一覧に戻し、もうやらないものは削除する", status: `${someday} 件`, warn: false, go: "someday", goLabel: "いつかを開く" },
+    { id: "someday", title: "「保留」を見直す", sub: "今週から動かすものは一覧に戻し、もうやらないものは削除する", status: `${someday} 件`, warn: false, go: "someday", goLabel: "保留を開く" },
     { id: "routines", title: "定型タスクを見直す", sub: "不要なものを削除し、周期を調整する", status: `${routineCount} 件`, warn: false, go: "routines", goLabel: "定型タスクを開く" },
   ];
   // 残りのタスクが無いのに終えていないプロジェクト。閉じ忘れを拾う

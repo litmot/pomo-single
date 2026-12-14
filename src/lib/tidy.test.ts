@@ -51,7 +51,7 @@ describe("isStale", () => {
     expect(isStale(task("a", { createdAt: "2026-10-13T09:00:00" }), [], NOW)).toBe(false);
   });
 
-  it("期限が今日以降にあるもの・定型・サブタスク・待ち・いつかは見直さない", () => {
+  it("期限が今日以降にあるもの・定型・サブタスク・待ち・保留は見直さない", () => {
     expect(isStale(task("a", { ...old, due: "2026-10-19" }), [], NOW)).toBe(false);
     expect(isStale(task("a", { ...old, due: "2026-10-30" }), [], NOW)).toBe(false);
     expect(isStale(task("a", { ...old, routineId: "r" }), [], NOW)).toBe(false);
