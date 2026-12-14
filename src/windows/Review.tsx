@@ -220,7 +220,7 @@ function Facts({ summary, extra }: { summary: Summary; extra?: string }) {
       <div className="rv-fact">
         <b>{summary.captured}</b>
         <span>集中の間に書いた一時メモ</span>
-        <small>集中を止めずに書き留めた件数</small>
+        <small>集中を中断せずに記録した件数</small>
       </div>
     </div>
   );
@@ -309,7 +309,7 @@ function ProjectTotals({ summary, data, projects }: { summary: Summary; data: Re
             <span className="rv-sw" style={{ background: p ? projectColor(p) : "#5a6373" }} />
             <span className="rv-n" title={p?.name}>
               {p ? p.name : "プロジェクトなし"}
-              {p?.closedAt ? <small className="rv-closed"> (終えた)</small> : null}
+              {p?.closedAt ? <small className="rv-closed"> (終了)</small> : null}
             </span>
             <span className="rv-m">
               🍅 {t.pomodoros} ・ {hm(t.focusMs)}
@@ -367,7 +367,7 @@ function DayView({
                 プロジェクトで色分け
               </label>
             )}
-            <label className="rv-toggle" title="会議と休憩の時間を、帯の下の細い段に出す">
+            <label className="rv-toggle" title="会議と休憩の時間を、帯の下の細い段に表示">
               <input type="checkbox" checked={showAway} onChange={(e) => toggleAway(e.target.checked)} />
               会議・休憩も出す
             </label>
@@ -884,7 +884,7 @@ function Steps({
   const q2 = open.filter((t) => !t.parentId && t.importance === 1 && !isUrgent(t.due)).length;
 
   const steps: { id: string; title: string; sub: string; status: string; warn: boolean; go: ReviewTarget; goLabel: string }[] = [
-    { id: "inbox", title: "一時メモを整理する", sub: "すべてタスクにするか削除する", status: inbox ? `未整理 ${inbox} 件` : "なし", warn: inbox > 0, go: "inbox", goLabel: "整理する" },
+    { id: "inbox", title: "一時メモを整理する", sub: "すべてタスクにするか削除する", status: inbox ? `未整理 ${inbox} 件` : "なし", warn: inbox > 0, go: "inbox", goLabel: "整理" },
     { id: "waiting", title: "待ちのタスクを見直す", sub: "催促が必要か、待ちを解除するかを決める", status: waitingDue ? `要確認 ${waitingDue} 件` : `${waiting.length} 件`, warn: waitingDue > 0, go: "waiting", goLabel: "待ちを開く" },
     { id: "due", title: "2 週間以内の期限を確認する", sub: `${mdw(addDays(new Date(), 14))} までに期限があるタスク`, status: `${dueIn14} 件`, warn: false, go: "list", goLabel: "一覧を開く" },
     { id: "matrix", title: "来週やるタスクを決める", sub: "マトリクスの「Ⅱ 重要だが緊急でない」から選ぶ", status: `Ⅱ に ${q2} 件`, warn: false, go: "matrix", goLabel: "マトリクスを開く" },
@@ -902,9 +902,9 @@ function Steps({
     );
     steps.push({
       id: "projects",
-      title: "終えてよさそうなプロジェクトを閉じる",
+      title: "終了候補のプロジェクトを確認する",
       sub: idle.length
-        ? `残りのタスクがない: ${idle.map((p) => p.name).join("、")}。絞り込みのボタンを右クリックして「このプロジェクトを終える」`
+        ? `残りのタスクがない: ${idle.map((p) => p.name).join("、")}。絞り込みのボタンを右クリックして「このプロジェクトを終了」`
         : "残りのタスクがないプロジェクトはありません",
       status: `${idle.length} 件`,
       warn: idle.length > 0,

@@ -237,6 +237,11 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent-focus); }
 .cm-item.is-danger, .cm-item.is-danger .cm-icon { color: var(--accent-danger); }
 .cm-sep { height: 1px; margin: 4px 6px; background: var(--line); }
 .cm-item:disabled, .cm-item:disabled:hover { background: transparent; color: var(--text-faint); opacity: 0.55; }
+/* サブメニュー。親の項目の右に出す */
+.cm-item.is-open { background: #2f3541; color: var(--text); }
+.cm-arrow { margin-left: 6px; font-size: 13px; line-height: 1; color: var(--text-faint); }
+.cm-check { font-size: 11px; color: var(--text); }
+.cm-sub { min-width: 160px; max-height: 70vh; overflow-y: auto; }
 
 /* ---- 会議・休憩の種類と長さを選ぶ (知らせの窓と、管理画面の「次の予定」の横) ----
    会議はポモドーロと同じ橙、休憩は小休止と同じ緑 */

@@ -114,7 +114,7 @@ const QUADRANTS = [
     name: "計画する",
     important: true,
     urgent: false,
-    action: "期限を付ける",
+    action: "期限を設定",
     actionHint: "いつやるかを決める",
     act: "due",
     primary: false,
@@ -656,7 +656,7 @@ export default function Manage() {
     const was = t.due ?? "";
     await ipc.updateTask(t.id, { due });
     record(
-      due ? "期限の変更" : "期限を外す",
+      due ? "期限の変更" : "期限を解除",
       () => ipc.updateTask(t.id, { due: was }),
       () => ipc.updateTask(t.id, { due }),
     );
@@ -674,7 +674,7 @@ export default function Manage() {
     // 戻したものは、また動いていない日数を数え直す
     if (!on) await ipc.touchTask(t.id);
     record(
-      on ? "いつかへ回す" : "一覧に戻す",
+      on ? "いつかへ移動" : "一覧に戻す",
       () => ipc.setTaskStatus(t.id, was),
       () => ipc.setTaskStatus(t.id, next),
     );
@@ -692,7 +692,7 @@ export default function Manage() {
     if (was === next) return;
     await ipc.updateTask(t.id, { importance: next });
     record(
-      important ? "重要にする" : "重要を外す",
+      important ? "重要にする" : "重要を解除",
       () => ipc.updateTask(t.id, { importance: was }),
       () => ipc.updateTask(t.id, { importance: next }),
     );
@@ -704,7 +704,7 @@ export default function Manage() {
     if (was === projectId) return;
     await ipc.setTaskProject(t.id, projectId);
     record(
-      projectId ? "プロジェクトを付ける" : "プロジェクトを外す",
+      projectId ? "プロジェクトの紐付け" : "プロジェクトの紐付けを解除",
       () => ipc.setTaskProject(t.id, was),
       () => ipc.setTaskProject(t.id, projectId),
     );
@@ -728,7 +728,7 @@ export default function Manage() {
   const convertToProject = async (t: Task) => {
     const p = await ipc.convertToProject(t.id);
     setProjectFilter(p.id);
-    setUndone(`「${p.name}」をプロジェクトにしました`);
+    setUndone(`「${p.name}」をプロジェクト化しました`);
   };
 
   /**
@@ -766,7 +766,7 @@ export default function Manage() {
     }
     await ipc.setProjectClosed(p.id, true);
     record(
-      "プロジェクトを終える",
+      "プロジェクトを終了",
       async () => {
         await ipc.setProjectClosed(p.id, false);
         for (const f of undo) await f();
@@ -776,7 +776,7 @@ export default function Manage() {
         await ipc.setProjectClosed(p.id, true);
       },
     );
-    setUndone(`「${p.name}」を終えました (Ctrl+Z で戻す)`);
+    setUndone(`「${p.name}」を終了しました (Ctrl+Z で元に戻す)`);
   };
 
   /** 絞り込みのボタンの右クリックのメニュー */
@@ -785,11 +785,11 @@ export default function Manage() {
     if (ask) {
       const n = rest.length;
       return [
-        { id: "unassign", label: `残り ${n} 件はプロジェクトを外して一覧に残す`, run: () => void closeProject(p, "unassign") },
-        { id: "someday", label: `残り ${n} 件をいつかへ回す`, run: () => void closeProject(p, "someday") },
+        { id: "unassign", label: `残り ${n} 件は紐付けを解除して一覧に残す`, run: () => void closeProject(p, "unassign") },
+        { id: "someday", label: `残り ${n} 件をいつかへ移動`, run: () => void closeProject(p, "someday") },
         {
           id: "trash",
-          label: `残り ${n} 件をゴミ箱に入れる`,
+          label: `残り ${n} 件をゴミ箱へ移動`,
           icon: <RemoveIcon size={11} />,
           danger: true,
           run: () => void closeProject(p, "trash"),
@@ -801,11 +801,11 @@ export default function Manage() {
     const used = tasks.some((t) => t.projectId === p.id);
     const items: MenuEntry[] = [
       { id: "memo", label: "メモ", icon: <NoteIcon size={12} />, run: () => setProjectPanel({ id: p.id, focusName: false }) },
-      { id: "edit", label: "名前と色を変える", run: () => setProjectPanel({ id: p.id, focusName: true }) },
+      { id: "edit", label: "名前と色を変更", run: () => setProjectPanel({ id: p.id, focusName: true }) },
       "sep",
       {
         id: "close",
-        label: rest.length ? `このプロジェクトを終える… (残り ${rest.length} 件)` : "このプロジェクトを終える",
+        label: rest.length ? `このプロジェクトを終了… (残り ${rest.length} 件)` : "このプロジェクトを終了",
         run: () => {
           if (rest.length === 0) void closeProject(p, "keep");
           // 残りの扱いを、同じ場所に出し直したメニューで聞く
@@ -816,7 +816,7 @@ export default function Manage() {
     if (!used) {
       items.push({
         id: "delete",
-        label: "削除 (タスクが付いていないときだけ)",
+        label: "削除 (紐付くタスクがない場合のみ可)",
         icon: <RemoveIcon size={11} />,
         danger: true,
         run: () =>
@@ -878,7 +878,7 @@ export default function Manage() {
     void ipc
       .trashTask(item.id)
       .then(() =>
-        record("一時メモを捨てる", () => ipc.restoreTask(item.id), () => ipc.trashTask(item.id)),
+        record("一時メモを削除", () => ipc.restoreTask(item.id), () => ipc.trashTask(item.id)),
       );
   };
 
@@ -894,7 +894,7 @@ export default function Manage() {
       },
     },
     "sep",
-    { id: "rewrite", label: "書き直す", run: () => setInboxEditFor(item.id) },
+    { id: "rewrite", label: "編集", run: () => setInboxEditFor(item.id) },
     {
       id: "copy",
       label: "本文をコピー",
@@ -1054,7 +1054,7 @@ export default function Manage() {
   const drawerGrip = (key: string, listSelector = ".mg-drawer-tasks") => (
     <div
       className="mg-drawer-grip"
-      title="ドラッグで高さを変える (ダブルクリックで元に戻す)"
+      title="ドラッグで高さを変更 (ダブルクリックで元に戻す)"
       onDoubleClick={() =>
         setDrawerHeights((h) => {
           const next = { ...h };
@@ -1082,7 +1082,7 @@ export default function Manage() {
       <InlineArea
         initial=""
         rich
-        placeholder="一時メモを書いて Enter (改行は Shift+Enter)"
+        placeholder="一時メモを入力して Enter (改行は Shift+Enter)"
         onCommit={(text) => {
           const atTop = inboxDraft === "top";
           setInboxDraft(null);
@@ -1210,7 +1210,7 @@ export default function Manage() {
         {hidden.length > 0 && (
           <button
             className="tk-fold"
-            title="押すと完了したサブタスクを表示する"
+            title="押すと完了したサブタスクを表示"
             onClick={() => void setHideDoneSubs(task, false)}
           >
             完了 {hidden.length} 件を隠しています ▸
@@ -1335,7 +1335,7 @@ export default function Manage() {
                       tabIndex={0}
                       data-task-id={t.id}
                       draggable
-                      title="ドラッグでマスを移す / ダブルクリックで「次にやる 1 件」"
+                      title="ドラッグでマスを移動 / ダブルクリックで「次にやる 1 件」"
                       onDragStart={(e) => {
                         e.dataTransfer.effectAllowed = "move";
                         e.dataTransfer.setData("text/plain", t.id);
@@ -1432,7 +1432,7 @@ export default function Manage() {
     if (!done && !waiting && !someday) {
       items.push({
         id: "select",
-        label: t.id === currentId ? "選択を外す" : "次にやる 1 件にする",
+        label: t.id === currentId ? "選択を解除" : "次にやる 1 件にする",
         run: () => {
           select(t.id);
           if (from === "matrix") setTaskView("list");
@@ -1441,7 +1441,7 @@ export default function Manage() {
     }
     items.push({
       id: "done",
-      label: done ? "未完了に戻す" : "完了にする",
+      label: done ? "未完了に戻す" : "完了",
       icon: <CheckIcon size={11} />,
       run: () => {
         // 完了した親は一覧から引き出しへ移るので、止まる場所を次へ送る
@@ -1452,7 +1452,7 @@ export default function Manage() {
     if (!done) {
       items.push(
         waiting
-          ? { id: "wait", label: "待ちを解く", icon: <WaitIcon size={12} />, run: () => void clearWaitingWithUndo(t) }
+          ? { id: "wait", label: "待ちを解除", icon: <WaitIcon size={12} />, run: () => void clearWaitingWithUndo(t) }
           : {
               id: "wait",
               label: "待ちにする…",
@@ -1462,32 +1462,54 @@ export default function Manage() {
       );
     }
     items.push("sep");
-    items.push({ id: "rename", label: "名前を変える", run: inList(() => setTitleEditingFor(t.id)) });
+    items.push({ id: "rename", label: "名前を変更", run: inList(() => setTitleEditingFor(t.id)) });
     if (!done) {
       items.push({
         id: "due",
-        label: t.due ? "期限を変える…" : "期限を設定…",
+        label: t.due ? "期限を変更…" : "期限を設定…",
         icon: <DueIcon size={11} />,
         run: from === "matrix" ? () => setMxDueFor(t.id) : () => setDueEditingFor(t.id),
       });
-      if (t.due) items.push({ id: "clearDue", label: "期限を外す", run: () => void setDue(t, "") });
+      if (t.due) items.push({ id: "clearDue", label: "期限を解除", run: () => void setDue(t, "") });
     }
     items.push({ id: "memo", label: "メモ", icon: <NoteIcon size={12} />, run: inList(() => setNoteOpenFor(t.id)) });
     // プロジェクトは親タスクに付ける (サブタスクは親に従う)
     if (!isSub) {
       const pj = t.projectId ? projectById.get(t.projectId) : undefined;
+      const pickerAt = () => openProjectPicker(t, menu && menu.id === t.id ? { x: menu.x, y: menu.y } : undefined);
       items.push({
         id: "project",
-        label: pj ? `プロジェクトを変える… (${pj.name})` : "プロジェクトを付ける…",
+        label: "プロジェクト",
         icon: <span className="cm-pj" style={{ background: pj ? projectColor(pj) : undefined }} />,
-        run: () => openProjectPicker(t, menu && menu.id === t.id ? { x: menu.x, y: menu.y } : undefined),
+        // P キーは、名前で絞ったり新しく作ったりできる選ぶ板を開く
+        run: pickerAt,
+        children: [
+          ...openProjects.map(
+            (p): MenuEntry => ({
+              id: `pj:${p.id}`,
+              label: p.name,
+              icon: <span className="cm-pj" style={{ background: projectColor(p) }} />,
+              checked: t.projectId === p.id,
+              run: () => void setProjectWithUndo(t, p.id),
+            }),
+          ),
+          {
+            id: "pj:none",
+            label: "なし",
+            icon: <span className="cm-pj" />,
+            checked: !t.projectId,
+            run: () => void setProjectWithUndo(t, null),
+          },
+          "sep",
+          { id: "pj:add", label: "プロジェクトを追加…", icon: <PlusIcon size={10} />, run: pickerAt },
+        ],
       });
     }
     if (!isSub && !done) {
       const important = t.importance === 1;
       items.push({
         id: "important",
-        label: important ? "重要を外す" : "重要にする",
+        label: important ? "重要を解除" : "重要にする",
         icon: <span className="cm-star">★</span>,
         run: () => void setImportant(t, !important),
       });
@@ -1496,7 +1518,7 @@ export default function Manage() {
     if (!isSub && (t.hideDoneSubs || tasks.some((x) => x.parentId === t.id && x.status === "done"))) {
       items.push({
         id: "foldDone",
-        label: t.hideDoneSubs ? "完了したサブタスクを表示する" : "完了したサブタスクを隠す",
+        label: t.hideDoneSubs ? "完了したサブタスクを表示" : "完了したサブタスクを非表示",
         run: () => void setHideDoneSubs(t, !t.hideDoneSubs),
       });
     }
@@ -1517,7 +1539,7 @@ export default function Manage() {
           ? { id: "someday", label: "一覧に戻す", run: () => void setSomeday(t, false) }
           : {
               id: "someday",
-              label: "いつかへ回す",
+              label: "いつかへ移動",
               run: () => {
                 if (from === "list") moveOnFrom(t);
                 void setSomeday(t, true);
@@ -1529,7 +1551,7 @@ export default function Manage() {
     if (!isSub && !done && !t.projectId && tasks.some((x) => x.parentId === t.id)) {
       items.push({
         id: "convert",
-        label: "プロジェクトに変える",
+        label: "タスクをプロジェクト化",
         run: () => void convertToProject(t),
       });
     }
@@ -1879,7 +1901,7 @@ export default function Manage() {
         {/* 一時メモとタスクの境目。つかんで左右に動かせる。ダブルクリックで元の幅 */}
         <div
           className="mg-split"
-          title="ドラッグで幅を変える (ダブルクリックで元に戻す)"
+          title="ドラッグで幅を変更 (ダブルクリックで元に戻す)"
           onDoubleClick={() => setInboxWidth(null)}
           onPointerDown={(e) => {
             const pane = e.currentTarget.previousElementSibling as HTMLElement | null;
@@ -1979,7 +2001,7 @@ export default function Manage() {
             </span>
             <span className="mg-pane-hint">
               {taskView === "matrix"
-                ? "ドラッグでマスを移す"
+                ? "ドラッグでマスを移動"
                 : "タスクをダブルクリックで選択"}
             </span>
             {/* 常設の入力欄は置かない。一覧の余白のダブルクリックと同じ箱を
@@ -2244,7 +2266,7 @@ export default function Manage() {
               <span className="mg-appt-warn">{plan.minutesLeft} 分 — 1 本入りません</span>
             ))}
           {appointment && (
-            <button className="mg-appt-clear" title="予定を外す" onClick={() => void setAppointmentTime("")}>
+            <button className="mg-appt-clear" title="予定を解除" onClick={() => void setAppointmentTime("")}>
               ×
             </button>
           )}
@@ -2282,7 +2304,7 @@ export default function Manage() {
             title={
               shortBlocked
                 ? "次の予定までに短い集中も終わりません"
-                : "まず短く始める。ポモドーロとしては数えません"
+                : "まず短く始める。ポモドーロとしては計上しません"
             }
           >
             短い {settings?.shortFocusMinutes ?? 10} 分
@@ -2301,7 +2323,7 @@ export default function Manage() {
           disabled={!currentTask || blocked}
           title={blocked ? "次の予定までに 1 本が終わりません" : undefined}
         >
-          {!currentTask ? "タスクを選んでください" : resuming ? "同じタスクでもう一度" : "集中を開始"}
+          {!currentTask ? "タスクを選択してください" : resuming ? "同じタスクでもう一度" : "集中を開始"}
         </button>
       </footer>
 
@@ -2368,7 +2390,7 @@ function InboxRow({
       .updateTask(item.id, { title: text })
       .then(() =>
         record(
-          "一時メモの書き直し",
+          "一時メモの編集",
           () => ipc.updateTask(item.id, { title: was }),
           () => ipc.updateTask(item.id, { title: text }),
         ),
@@ -2445,7 +2467,7 @@ function InboxRow({
         <div
           ref={titleRef}
           className="ib-row-title"
-          title="クリックで書き直す"
+          title="クリックで編集"
           onClick={(e) => {
             // 文字を選んでコピーしようとしているときは、カーソルを置かない
             if (window.getSelection()?.toString()) return;
@@ -2613,7 +2635,7 @@ function RoutineRow({
         </button>
         <button
           className="tk-btn"
-          title="この定型を消す (追加したタスクは残る)"
+          title="この定型を削除 (追加したタスクは残る)"
           onClick={() => void ipc.deleteRoutine(routine.id)}
         >
           <RemoveIcon size={10} />
@@ -3254,9 +3276,9 @@ function TaskRow({
             ? "未完了に戻す"
             : checkSelects
               ? isCurrent
-                ? "選択を外す"
+                ? "選択を解除"
                 : "このタスクを「次にやる 1 件」にする"
-              : "完了にする"
+              : "完了"
         }
       >
         <svg
@@ -3412,7 +3434,7 @@ function TaskRow({
                       key={id}
                       className="tk-btn tk-btn-wide tk-btn-done"
                       onClick={() => onAction("done")}
-                      title={tip("完了にする", "done")}
+                      title={tip("完了", "done")}
                     >
                       {buttonFace(id, true)}
                     </button>
@@ -3462,10 +3484,10 @@ function TaskRow({
                 return available.includes("sub") && !isSub ? icon(false, "サブタスクを追加") : null;
               case "wait":
                 if (!available.includes("wait")) return null;
-                return icon(task.status === "waiting", task.status === "waiting" ? "待ちを解く" : "待ちにする");
+                return icon(task.status === "waiting", task.status === "waiting" ? "待ちを解除" : "待ちにする");
               case "important":
                 if (!available.includes("important")) return null;
-                return icon(task.importance === 1, task.importance === 1 ? "重要を外す" : "重要にする");
+                return icon(task.importance === 1, task.importance === 1 ? "重要を解除" : "重要にする");
               case "demote":
                 return available.includes("demote") ? icon(false, "一時メモに戻す") : null;
               case "delete":
@@ -3586,13 +3608,13 @@ const BUTTON_ACTIONS: { id: string; label: string }[] = [
 const TASK_KEY_ACTIONS: { id: string; label: string }[] = [
   { id: "done", label: "完了" },
   { id: "wait", label: "待ち" },
-  { id: "rename", label: "名前を変える" },
+  { id: "rename", label: "名前を変更" },
   { id: "due", label: "期限" },
   { id: "memo", label: "メモ" },
   { id: "important", label: "重要" },
   { id: "project", label: "プロジェクト" },
   { id: "sub", label: "サブタスクを追加" },
-  { id: "someday", label: "いつかへ回す / 一覧に戻す" },
+  { id: "someday", label: "いつかへ移動 / 一覧に戻す" },
   { id: "demote", label: "一時メモに戻す" },
   { id: "delete", label: "削除" },
 ];
@@ -3602,7 +3624,7 @@ const MEMO_KEY_ACTIONS: { id: string; label: string }[] = [
   { id: "promote", label: "タスクへ" },
   { id: "promoteSelect", label: "タスクにして、次にやる 1 件にする" },
   // Enter でも書き直せる (変えられない)。こちらはもう 1 つのキー
-  { id: "rewrite", label: "書き直す (Enter のほかに)" },
+  { id: "rewrite", label: "編集 (Enter のほかに)" },
   { id: "delete", label: "削除" },
 ];
 
@@ -3734,7 +3756,7 @@ function DueInput({
       {initial && (
         <button
           className="tk-date-clear"
-          title="期限を外す"
+          title="期限を解除"
           // mousedown で処理する。click を待つと先に blur が走って閉じてしまう
           onMouseDown={(e) => {
             e.preventDefault();
@@ -3944,7 +3966,7 @@ function NoteEditor({
           <button
             className="tk-btn"
             onClick={onDemote}
-            title="一時メモへ移す。名前とメモ、サブタスクは 1 つの文章にまとめられます"
+            title="一時メモへ移動。名前とメモ、サブタスクは 1 つの文章にまとめられます"
           >
             一時メモへ
           </button>
@@ -4119,7 +4141,7 @@ function ButtonsAndKeys({ s, setS }: { s: Settings; setS: (s: Settings) => void 
             </tr>
           ) : (
             <tr>
-              <th>書き直す</th>
+              <th>編集</th>
               <td className="bk-fixed">Enter</td>
             </tr>
           )}
@@ -4287,7 +4309,7 @@ function KeyField({
         {recording ? "キーを押す…" : value || "なし"}
       </button>
       {value && !recording && (
-        <button className="bk-key-clear" title="割り当てを外す" aria-label="割り当てを外す" onClick={() => onChange("")}>
+        <button className="bk-key-clear" title="割り当てを解除" aria-label="割り当てを解除" onClick={() => onChange("")}>
           ×
         </button>
       )}
@@ -4341,7 +4363,7 @@ function SettingsCard({
         <div className="mg-field mg-field-sub">
           <label>
             短い集中(分)
-            <small>助走用。ポモドーロとしては数えません</small>
+            <small>助走用。ポモドーロとしては計上しません</small>
           </label>
           <input
             type="number"
@@ -4449,8 +4471,8 @@ function SettingsCard({
             value={s.checkSelects ? "select" : "done"}
             onChange={(e) => setS({ ...s, checkSelects: e.target.value === "select" })}
           >
-            <option value="done">完了にする</option>
-            <option value="select">次にやる 1 件に選ぶ</option>
+            <option value="done">完了</option>
+            <option value="select">次にやる 1 件にする</option>
           </select>
         </div>
         <div className="mg-field">
@@ -4544,7 +4566,7 @@ function SettingsCard({
           </span>
         </div>
         <div className="mg-field">
-          <label>週次の振り返りを知らせる</label>
+          <label>週次の振り返りを通知</label>
           <span className="mg-field-row">
             <select
               value={s.reviewWeekDay}
@@ -4582,7 +4604,7 @@ function SettingsCard({
         <div className="mg-field">
           <label>
             タイマーなしの作業を知らせる
-            <small>タイマーを動かさずに PC をこの分数使い続けたら、画面の右下に知らせる</small>
+            <small>タイマーを動かさずに PC をこの分数使い続けたら、画面の右下に通知する</small>
           </label>
           <span className="mg-field-row">
             <input
@@ -4606,7 +4628,7 @@ function SettingsCard({
         <div className="mg-field mg-field-sub">
           <label>
             知らせる時間帯
-            <small>平日のこの間だけ。家で PC を使うときには知らせない</small>
+            <small>平日のこの間だけ。家で PC を使うときは通知しない</small>
           </label>
           <span className="mg-field-row">
             <input
@@ -4651,7 +4673,7 @@ function ClosedProjects({ projects }: { projects: Project[] }) {
   return (
     <div className="bk">
       <button className="bk-head" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-        終えたプロジェクト {projects.length} 件 {open ? "▾" : "▸"}
+        終了したプロジェクト {projects.length} 件 {open ? "▾" : "▸"}
       </button>
       {open && (
         <ul className="pj-closed">
@@ -4659,7 +4681,7 @@ function ClosedProjects({ projects }: { projects: Project[] }) {
             <li key={p.id}>
               <ProjectDot project={p} />
               <span className="pj-closed-name">{p.name}</span>
-              <small>{p.closedAt ? `${new Date(p.closedAt).toLocaleDateString()} に終えた` : ""}</small>
+              <small>{p.closedAt ? `${new Date(p.closedAt).toLocaleDateString()} に終了` : ""}</small>
               <button
                 className="btn"
                 onClick={() =>
@@ -4667,14 +4689,14 @@ function ClosedProjects({ projects }: { projects: Project[] }) {
                     .setProjectClosed(p.id, false)
                     .then(() =>
                       record(
-                        "プロジェクトを戻す",
+                        "プロジェクトを再開",
                         () => ipc.setProjectClosed(p.id, true),
                         () => ipc.setProjectClosed(p.id, false),
                       ),
                     )
                 }
               >
-                戻す
+                再開
               </button>
             </li>
           ))}

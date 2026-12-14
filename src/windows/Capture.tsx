@@ -72,7 +72,7 @@ export default function Capture() {
         className="capture-input"
         rows={1}
         value={value}
-        placeholder="書いて Enter"
+        placeholder="入力して Enter"
         spellCheck={false}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => {

@@ -280,8 +280,8 @@ export function hm(ms: number): string {
 /** 終わり方の呼び名 */
 export const OUTCOME_LABEL: Record<string, string> = {
   rang: "最後まで集中した",
-  done_early_break: "早めに終えて小休止に入った",
-  skipped: "途中で切り上げた",
+  done_early_break: "早めに終了して小休止に移った",
+  skipped: "途中で終了した",
   abandoned: "途中で中止した",
 };
 

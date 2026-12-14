@@ -125,7 +125,7 @@ export default function Focus() {
     <span className="noise no-drag">
       <button
         className={`icon-btn${noiseOn ? " is-on" : ""}`}
-        title={noiseOn ? "ノイズを止める" : "ノイズを流す (小休止に入ると止まる)"}
+        title={noiseOn ? "ノイズを停止" : "ノイズを再生 (小休止に入ると停止)"}
         aria-pressed={noiseOn}
         onClick={() => {
           if (noiseOn) {
@@ -411,7 +411,7 @@ export default function Focus() {
             {(settings?.breakDim ?? true) && (
               <button
                 className={`icon-btn${snap.dimLifted ? "" : " is-on"}`}
-                title={snap.dimLifted ? "画面をまた暗くする" : "画面の暗転を解除する"}
+                title={snap.dimLifted ? "画面を再び暗転" : "画面の暗転を解除"}
                 onClick={() => void ipc.setBreakDim(snap.dimLifted)}
               >
                 {snap.dimLifted ? <DimOffIcon /> : <DimOnIcon />}
@@ -419,7 +419,7 @@ export default function Focus() {
             )}
             <button
               className="icon-btn"
-              title="小休止を切り上げる"
+              title="小休止を終了"
               onClick={() => void ipc.timerSkip()}
             >
               <SkipIcon />
@@ -483,7 +483,7 @@ export default function Focus() {
                 {task && task.status !== "done" && (
                   <button
                     className="icon-btn is-done"
-                    title="このタスクを完了にする"
+                    title="このタスクを完了"
                     onClick={() => void ipc.completeCurrentTask()}
                   >
                     <CheckIcon />
@@ -501,7 +501,7 @@ export default function Focus() {
                 {task && (
                   <button
                     className={`icon-btn${noteOpen ? " is-on" : ""}${task.note ? " has-note" : ""}`}
-                    title={task.note ? "このタスクのメモ" : "このタスクにメモを書く"}
+                    title={task.note ? "このタスクのメモ" : "このタスクのメモを編集"}
                     onClick={() => setNoteOpen((v) => !v)}
                   >
                     <NoteIcon />
@@ -513,8 +513,8 @@ export default function Focus() {
                     className={`focus-sub-toggle${subOpen ? " is-open" : ""}`}
                     title={
                       subOpen
-                        ? "内訳を畳む"
-                        : `内訳を開く (${siblings.filter((t) => t.status === "done").length}/${siblings.length} 完了)`
+                        ? "内訳を折りたたむ"
+                        : `内訳を展開 (${siblings.filter((t) => t.status === "done").length}/${siblings.length} 完了)`
                     }
                     onClick={() => setSubOpen((v) => !v)}
                   >
@@ -661,7 +661,7 @@ function SubtaskList({ items, currentId }: { items: Task[]; currentId: string | 
             >
               <button
                 className="focus-sub-check"
-                title={t.status === "done" ? "未完了に戻す" : "完了にする"}
+                title={t.status === "done" ? "未完了に戻す" : "完了"}
                 onClick={() => check(t)}
               >
                 <svg
@@ -679,7 +679,7 @@ function SubtaskList({ items, currentId }: { items: Task[]; currentId: string | 
               {t.status !== "done" && t.id !== currentId && (
                 <button
                   className="focus-sub-switch"
-                  title="これに切り替える"
+                  title="これに変更"
                   onClick={() => void ipc.switchCurrentTask(t.id)}
                 >
                   切替
@@ -1021,7 +1021,7 @@ function Triage({ task, onContentChange }: { task: Task | null; onContentChange:
             小休止を切り上げて会議中・休憩中になる */}
         <button
           className={`triage-away${awayOpen ? " is-open" : ""}`}
-          title="会議か休憩に入る (小休止は切り上げます)"
+          title="会議か休憩に入る (小休止は終了します)"
           onClick={() => setAwayOpen((v) => !v)}
         >
           会議 / 休憩

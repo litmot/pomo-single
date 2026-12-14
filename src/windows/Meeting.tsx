@@ -52,12 +52,12 @@ export default function Meeting() {
         {AWAY_LABEL[kind]}中{until && <> 〜{clockOf(until)}</>}
         {until && <small>（あと {left} 分）</small>}
       </span>
-      <button className="mt-btn" title="15 分延ばす" onClick={() => void ipc.awayExtend(15)}>
+      <button className="mt-btn" title="15 分延長" onClick={() => void ipc.awayExtend(15)}>
         ＋15分
       </button>
       <button
         className="mt-btn is-end"
-        title={`${AWAY_LABEL[kind]}が終わった。ここからタイマーなしの時間を数え直す`}
+        title={`${AWAY_LABEL[kind]}が終わった。ここからタイマーなしの時間を再計測する`}
         onClick={() => void ipc.awayEnd()}
       >
         終了

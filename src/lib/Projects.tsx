@@ -107,7 +107,7 @@ export function ProjectBar({
             {p.name}
             {counts.get(p.id) ? <small>{counts.get(p.id)}</small> : null}
           </>,
-          `「${p.name}」のタスクだけを出す (右クリックでメモ・名前と色・終える)`,
+          `「${p.name}」のタスクだけを表示 (右クリックでメモ・名前と色の変更・終了)`,
           p,
         ),
       )}
@@ -118,7 +118,7 @@ export function ProjectBar({
             なし
             {counts.get(NO_PROJECT) ? <small>{counts.get(NO_PROJECT)}</small> : null}
           </>,
-          "プロジェクトの付いていないタスクだけを出す",
+          "プロジェクトに紐付いていないタスクだけを表示",
         )}
       {adding ? (
         <NameInput
@@ -134,7 +134,7 @@ export function ProjectBar({
       ) : (
         <button
           className={`pj-add${projects.length === 0 ? " is-labeled" : ""}`}
-          title="プロジェクトを作る"
+          title="プロジェクトを追加"
           onClick={() => setAdding(true)}
         >
           <PlusIcon size={9} />
@@ -243,9 +243,9 @@ export function ProjectPicker({
       run: () => onPick(p.id),
     }));
     if (q && !projects.some((p) => p.name === q)) {
-      list.push({ key: "@new", label: <>「{q}」を作って付ける</>, run: () => onCreate(q) });
+      list.push({ key: "@new", label: <>「{q}」を追加して紐付け</>, run: () => onCreate(q) });
     }
-    if (!q && current) list.push({ key: "@none", label: "プロジェクトを外す", run: () => onPick(null) });
+    if (!q && current) list.push({ key: "@none", label: "プロジェクトの紐付けを解除", run: () => onPick(null) });
     return list;
   }, [projects, q, current, onPick, onCreate]);
   const [at, setAt] = useState(0);
@@ -271,12 +271,12 @@ export function ProjectPicker({
 
   return (
     // cm: 開いているメモの「外を押したら閉じる」に、この板の中を外と数えさせない
-    <div className="cm pj-pick" ref={ref} style={pos} role="dialog" aria-label="プロジェクトを選ぶ">
+    <div className="cm pj-pick" ref={ref} style={pos} role="dialog" aria-label="プロジェクトを選択">
       <input
         autoFocus
         className="pj-input"
         value={text}
-        placeholder={projects.length ? "名前で絞る / 新しい名前で作る" : "新しいプロジェクトの名前"}
+        placeholder={projects.length ? "名前で検索 / 新しい名前で追加" : "新しいプロジェクトの名前"}
         spellCheck={false}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
@@ -306,7 +306,7 @@ export function ProjectPicker({
             {it.label}
           </button>
         ))}
-        {items.length === 0 && <div className="pj-pick-empty">名前を入れると作れます</div>}
+        {items.length === 0 && <div className="pj-pick-empty">名前を入力すると追加できます</div>}
       </div>
     </div>
   );

@@ -78,7 +78,7 @@ export default function Nudge() {
         <span className="nd-title">
           タイマーなしで <b>{minutes}</b> 分たちました
         </span>
-        <button className="nd-x" title="閉じる (30 分は出しません)" onClick={() => void ipc.nudgeSnooze()}>
+        <button className="nd-x" title="閉じる (30 分は表示しません)" onClick={() => void ipc.nudgeSnooze()}>
           ×
         </button>
       </div>
@@ -111,7 +111,7 @@ export default function Nudge() {
       <input
         className="nd-input"
         value={text}
-        placeholder={task ? "別のことをしていたら、書いて Enter" : "今やっていることを書いて Enter"}
+        placeholder={task ? "別のことをしていたら、入力して Enter" : "今やっていることを入力して Enter"}
         spellCheck={false}
         onChange={(e) => setText(e.target.value)}
         {...ime.handlers}

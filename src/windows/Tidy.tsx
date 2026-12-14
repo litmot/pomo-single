@@ -21,13 +21,13 @@ type Mode = null | "due" | "split" | "wait";
 
 /** 見直しのボタン。数字キーでも押せる */
 const ACTIONS: { id: string; label: string; hint: string }[] = [
-  { id: "today", label: "今日やる", hint: "今日の 3 件の候補に入れる" },
-  { id: "due", label: "日付を決める", hint: "やる日 (期限) を入れる" },
-  { id: "split", label: "分解する", hint: "最初の一歩をサブタスクにする" },
+  { id: "today", label: "今日やる", hint: "今日の 3 件の候補に追加" },
+  { id: "due", label: "日付を設定", hint: "やる日 (期限) を設定" },
+  { id: "split", label: "分解", hint: "最初の一歩をサブタスクにする" },
   { id: "wait", label: "待ちにする", hint: "相手の動きを待っている" },
   { id: "someday", label: "いつかへ", hint: "一覧から外す。週の振り返りで見直す" },
-  { id: "trash", label: "捨てる", hint: "削除する (Ctrl+Z で戻せる)" },
-  { id: "keep", label: "このまま残す", hint: "今のままでよい。しばらく出さない" },
+  { id: "trash", label: "削除", hint: "削除 (Ctrl+Z で元に戻せる)" },
+  { id: "keep", label: "このまま残す", hint: "今のままでよい。しばらく表示しない" },
 ];
 
 export default function Tidy({
@@ -178,7 +178,7 @@ export default function Tidy({
           <span className={step === "pick" ? "is-on" : ""}>2. 今日やる {TODAY_PICKS} 件を選ぶ</span>
         </span>
         <span className="td-sp" />
-        <button className="td-skip" onClick={() => onClose("skipped")} title="今日は整理せずに一覧へ (振り返りに「飛ばした」と残ります)">
+        <button className="td-skip" onClick={() => onClose("skipped")} title="今日は整理せずに一覧へ (振り返りに「飛ばした」と記録されます)">
           今日は飛ばす
         </button>
       </div>
