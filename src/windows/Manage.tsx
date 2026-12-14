@@ -1213,7 +1213,7 @@ export default function Manage() {
             title="押すと完了したサブタスクを表示"
             onClick={() => void setHideDoneSubs(task, false)}
           >
-            完了 {hidden.length} 件を隠しています ▸
+            完了 {hidden.length} 件を非表示中 ▸
           </button>
         )}
       </div>
@@ -4465,7 +4465,7 @@ function SettingsCard({
         <div className="mg-field">
           <label>
             タスクのチェックボックスの意味
-            <small>「選ぶ」にすると、完了は行の「✓ 完了」ボタンで行う</small>
+            <small>「次にやる 1 件にする」にすると、完了は行の「✓ 完了」ボタンで実行</small>
           </label>
           <select
             value={s.checkSelects ? "select" : "done"}
@@ -4478,7 +4478,7 @@ function SettingsCard({
         <div className="mg-field">
           <label>
             タスクを選択している間、他のタスクを薄くする
-            <small>選んだだけで開始しないとき用。マウスを載せた行だけは読める</small>
+            <small>選択しただけで開始しないとき用。マウスを載せた行だけは読める</small>
           </label>
           <select
             value={s.veilOpacity}

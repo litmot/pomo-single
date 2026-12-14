@@ -369,7 +369,7 @@ function DayView({
             )}
             <label className="rv-toggle" title="会議と休憩の時間を、帯の下の細い段に表示">
               <input type="checkbox" checked={showAway} onChange={(e) => toggleAway(e.target.checked)} />
-              会議・休憩も出す
+              会議・休憩も表示
             </label>
           </span>
         </h3>
